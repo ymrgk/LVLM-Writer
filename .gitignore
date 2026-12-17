@@ -221,3 +221,30 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# LVLM-Writer private dataset and results
+/Database/
+/outputs/
+
+# model weight files
+*.safetensors
+*.gguf
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# private archives
+*.zip
+*.7z
+
+# local credentials
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+*secret*.json
+
+# macOS files
+.DS_Store

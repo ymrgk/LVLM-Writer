@@ -1,0 +1,136 @@
+/* sayfalarda kullanilan temel renkler ve bosluklar */
+:root {
+    --background: #f7f8fc;
+    --text: #172033;
+    --muted: #657088;
+    --border: #e2e7f0;
+    --accent: #4257ce;
+    --surface: #ffffff;
+}
+
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: var(--text);
+    background: var(--background);
+    line-height: 1.55;
+}
+.container { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+.site-header { background: var(--surface); border-bottom: 1px solid var(--border); }
+.nav-bar { display: flex; align-items: center; justify-content: space-between; min-height: 80px; gap: 24px; }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 750; text-decoration: none; color: var(--text); }
+.brand-mark { display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: white; border-radius: 12px; width: 38px; height: 38px; font-size: 14px; }
+nav { display: flex; gap: 24px; flex-wrap: wrap; }
+nav a { color: #47536c; font-size: 14px; text-decoration: none; font-weight: 600; }
+nav a:hover, .text-link:hover { color: #2638a6; }
+.main-content { min-height: calc(100vh - 152px); padding-top: 72px; padding-bottom: 80px; }
+.eyebrow { font-size: 12px; letter-spacing: 1.8px; color: var(--accent); font-weight: 800; }
+h1 { max-width: 790px; margin: 12px 0 20px; font-size: clamp(35px, 5vw, 57px); line-height: 1.13; letter-spacing: -1.8px; }
+.lead { color: var(--muted); font-size: 18px; max-width: 700px; }
+.hero { margin-bottom: 52px; }
+.page-heading { margin-bottom: 35px; }
+.card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 30px; box-shadow: 0 8px 30px rgba(28, 41, 71, 0.035); }
+.panel h2 { font-size: 21px; margin: 12px 0; }
+.panel p { color: var(--muted); }
+.panel-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 13px; background: #edf0ff; color: var(--accent); font-weight: 800; }
+.text-link { color: var(--accent); font-weight: 700; text-decoration: none; }
+.note { color: #54617c; background: #eef1fb; padding: 15px 18px; border-radius: 12px; font-size: 14px; max-width: 730px; margin-top: 25px; }
+.narrow-panel { max-width: 750px; }
+.site-footer { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 25px; color: var(--muted); font-size: 13px; }
+@media (max-width: 650px) {
+    .nav-bar { align-items: flex-start; padding-top: 15px; padding-bottom: 15px; flex-direction: column; }
+    nav { gap: 12px; }
+    .main-content { padding-top: 44px; }
+    .card-grid { grid-template-columns: 1fr; }
+    .panel { padding: 23px; }
+}
+
+/* user portal icindeki goruntu yukleme alanlarini duzenler */
+.upload-panel { max-width: 850px; }
+.upload-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 26px 0; }
+.upload-field { border: 1px solid var(--border); background: #f9faff; padding: 20px; border-radius: 14px; min-width: 0; }
+.upload-field label { display: block; font-weight: 750; margin-bottom: 12px; }
+.upload-field input { display: block; width: 100%; font: inherit; font-size: 13px; }
+.input-note { display: block; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.primary-button { display: inline-flex; border: none; border-radius: 10px; padding: 13px 22px; background: var(--accent); color: #fff; font: inherit; font-weight: 750; cursor: pointer; }
+.primary-button:hover { background: #3446b8; }
+.primary-button:disabled { opacity: .6; cursor: wait; }
+.error-message { border: 1px solid #f3b0b0; background: #fff3f3; color: #9a2525; padding: 15px; border-radius: 12px; margin: 18px 0; }
+.result-message { border: 1px solid #cdd6ff; background: #f1f4ff; border-radius: 14px; padding: 20px; margin: 20px 0; }
+.result-label { font-size: 13px; font-weight: 750; color: var(--accent); letter-spacing: .5px; }
+.result-value { font-size: 27px; font-weight: 800; margin-top: 5px; }
+.result-message p { margin-bottom: 0; }
+@media (max-width: 650px) {
+    .upload-grid { grid-template-columns: 1fr; }
+}
+
+
+/* researcher giris formunu ve cikis butonunu duzenler */
+.login-form { display: flex; flex-direction: column; gap: 12px; margin: 22px 0; max-width: 440px; }
+.login-form label { font-weight: 700; }
+.login-form input { border: 1px solid var(--border); border-radius: 10px; padding: 12px; font: inherit; }
+.login-form .primary-button { align-self: flex-start; margin-top: 8px; }
+.logout-form { display: inline; margin: 0; }
+.nav-logout { font: inherit; font-size: 14px; font-weight: 700; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
+.nav-logout:hover { color: #2638a6; }
+
+/* researcher dataset ve pair generation ekraninin yerlesimini duzenler */
+.ui-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.ui-columns .panel { height: 100%; }
+.ui-columns .panel p { font-size: 14px; }
+.research-action-form { display: flex; align-items: flex-start; flex-direction: column; gap: 11px; margin-top: 20px; }
+.research-action-form label, .ui-inline-form label { font-size: 13px; font-weight: 700; }
+.research-action-form select, .ui-inline-form select { max-width: 100%; min-width: 200px; padding: 11px; border: 1px solid var(--border); border-radius: 9px; background: white; font: inherit; }
+.field-help { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.ui-section { margin-top: 20px; }
+.ui-success { background: #f0faf3; border: 1px solid #b9dfc3; border-radius: 12px; padding: 14px 20px; color: #285e39; margin-bottom: 18px; }
+.stat-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin: 21px 0; }
+.stat-grid.three-stats { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.stat-card { border: 1px solid var(--border); border-radius: 12px; background: #f9faff; padding: 16px; }
+.stat-card span { color: var(--muted); font-size: 12px; display: block; }
+.stat-card strong { color: var(--text); font-size: 26px; display: block; margin-top: 3px; }
+.table-scroll { max-width: 100%; overflow-x: auto; }
+.research-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 15px; }
+.research-table th { text-align: left; font-weight: 750; padding: 11px 9px; color: var(--muted); white-space: nowrap; border-bottom: 1px solid var(--border); }
+.research-table td { padding: 10px 9px; border-bottom: 1px solid #eff1f6; }
+.ui-details { margin-top: 18px; }
+.ui-details summary { color: var(--accent); font-weight: 650; cursor: pointer; }
+.ui-section-heading { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; align-items: end; }
+.ui-section-heading p { margin-bottom: 0; }
+.ui-inline-form { display: flex; gap: 9px; align-items: end; flex-wrap: wrap; }
+.ui-secondary-button { border: 1px solid var(--border); color: var(--accent); background: white; border-radius: 9px; padding: 10px 14px; font: inherit; font-weight: 700; cursor: pointer; }
+@media (max-width: 700px) { .ui-columns, .stat-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .stat-grid.three-stats { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (max-width: 490px) { .ui-columns, .stat-grid, .stat-grid.three-stats { grid-template-columns: 1fr; } }
+
+/* researcher experiment secim alanlarini ve ilerleme bilgisini duzenler */
+.experiment-form { gap: 10px; }
+.experiment-form label { font-size: 13px; font-weight: 700; }
+.experiment-form select { width: 100%; }
+.experiment-count-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; width: 100%; }
+.experiment-count-grid label { display: block; margin-bottom: 8px; }
+.experiment-count-grid input { width: 100%; font: inherit; border: 1px solid var(--border); border-radius: 9px; padding: 11px; }
+.experiment-progress-area { background: #f9faff; border: 1px solid var(--border); border-radius: 14px; padding: 19px; margin-top: 18px; }
+.experiment-progress-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.experiment-progress-area progress { width: 100%; height: 16px; accent-color: var(--accent); margin-top: 15px; }
+.experiment-run-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 18px; font-size: 13px; margin-top: 18px; }
+.experiment-run-stats span { color: var(--muted); }
+.experiment-run-stats strong { color: var(--text); }
+.ui-secondary-button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 490px) { .experiment-count-grid { grid-template-columns: 1fr; } }
+
+/* researcher sonuclari ve rapor indirme alanlarini duzenler */
+.results-link { text-decoration: none; }
+.results-history-table code, .results-report-table code { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.results-history-table td { min-width: 90px; }
+.results-history-table td:first-child { min-width: 210px; }
+.results-select-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 14px; margin: 20px 0; }
+.results-select-form > div { min-width: 0; flex: 1 1 290px; }
+.results-select-form label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.results-select-form select { width: 100%; max-width: 100%; padding: 11px; border: 1px solid var(--border); border-radius: 9px; background: white; font: inherit; }
+.results-comparison-table th:first-child { min-width: 160px; }
+.results-comparison-table td { min-width: 230px; overflow-wrap: anywhere; }
+.results-report-table td:first-child { min-width: 250px; overflow-wrap: anywhere; }
+.results-report-table form { margin: 0; }
+.results-report-table td { white-space: nowrap; }

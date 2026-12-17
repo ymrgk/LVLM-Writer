@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+    <div class="eyebrow">HANDWRITING VERIFICATION</div>
+    <h1>Compare handwriting with vision-language models.</h1>
+    <p class="lead">LVLM-Writer is a research application for checking whether two handwriting samples may belong to the same writer.</p>
+    <div class="note">The User Portal can compare two handwriting images using the local Qwen model. Researcher Portal controls will be connected in later development steps.</div>
+</section>
+
+<!-- kullanici ve arastirmaci sayfalarina gecis saglar -->
+<section class="card-grid" aria-label="Application areas">
+    <article class="panel">
+        <div class="panel-icon">01</div>
+        <h2>User Portal</h2>
+        <p>Compare two handwriting images using the selected verification model.</p>
+        <a class="text-link" href="{{ url_for('user_portal') }}">Open User Portal <span aria-hidden="true">→</span></a>
+    </article>
+    <article class="panel">
+        <div class="panel-icon">02</div>
+        <h2>Researcher Portal</h2>
+        <p>Prepare datasets, run experiments, and review performance reports.</p>
+        <a class="text-link" href="{{ url_for('researcher_portal') }}">Open Researcher Portal <span aria-hidden="true">→</span></a>
+    </article>
+</section>
+{% endblock %}

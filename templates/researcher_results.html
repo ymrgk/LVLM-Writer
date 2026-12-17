@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-heading">
+    <div class="eyebrow">RESEARCH AREA · SRS UI-3</div>
+    <h1>Results Comparison &amp; Reports</h1>
+    <p class="lead">Review saved writer verification experiments, compare performance measures, and export reports.</p>
+</section>
+
+{% if message %}
+<div class="ui-success" role="status">{{ message }}</div>
+{% endif %}
+
+{% if not runs %}
+<section class="panel">
+    <h2>No experiments found</h2>
+    <p>Run a Zero-shot experiment from Experiment Configuration to create saved results.</p>
+    <a class="text-link" href="{{ url_for('experiment.experiment_page') }}">Open Experiment Configuration →</a>
+</section>
+{% else %}
+<section class="panel">
+    <div class="ui-section-heading">
+        <div>
+            <h2>Experiment History</h2>
+            <p>Results are read from the local <code>outputs/experiments</code> folder.</p>
+        </div>
+        <a class="ui-secondary-button results-link" href="{{ url_for('experiment.experiment_page') }}">New Experiment</a>
+    </div>
+    <div class="table-scroll">
+        <table class="research-table results-history-table">
+            <thead>
+            <tr>
+                <th>Run ID</th><th>Status</th><th>Model</th><th>Prompt</th><th>Pair Set</th>
+                <th>Evaluated</th><th>Accuracy</th><th>FAR</th><th>FRR</th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for run in runs %}
+            <tr>
+                <td><code>{{ run.run_id }}</code></td>
+                <td>{{ run.state.replace('_', ' ')|title }}</td>
+                <td>{{ run.model }}</td>
+                <td>{{ run.prompt }}</td>
+                <td>{{ run.pair_set }}</td>
+                <td>{{ run.evaluated }}</td>
+                <td>{{ run.accuracy }}</td>
+                <td>{{ run.far }}</td>
+                <td>{{ run.frr }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="field-help">An interrupted or unfinished run does not have verified performance metrics.</p>
+</section>
+
+<section class="panel ui-section">
+    <h2>Compare Experiments</h2>
+    <p>Choose two completed experiments to compare their recorded results.</p>
+    {% if completed_runs %}
+    <form method="get" action="{{ url_for('results.results_page') }}" class="results-select-form">
+        <div>
+            <label for="first-run">Experiment 1</label>
+            <select id="first-run" name="first" required>
+                {% for run in completed_runs %}
+                <option value="{{ run.run_id }}" {% if first and first.run_id == run.run_id %}selected{% endif %}>{{ run.run_id }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="second-run">Experiment 2</label>
+            <select id="second-run" name="second">
+                <option value="">None</option>
+                {% for run in completed_runs %}
+                <option value="{{ run.run_id }}" {% if second and second.run_id == run.run_id %}selected{% endif %}>{{ run.run_id }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="primary-button">Compare Results</button>
+    </form>
+
+    <div class="table-scroll">
+        <table class="research-table results-comparison-table">
+            <thead>
+                <tr>
+                    <th>Measure</th>
+                    <th>Experiment 1</th>
+                    <th>Experiment 2</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for label, key in [
+                    ('Run ID', 'run_id'),
+                    ('Model', 'model'),
+                    ('Prompting Strategy', 'prompt'),
+                    ('Pair Set', 'pair_set'),
+                    ('Run Status', 'state'),
+                    ('Tested Pairs', 'total'),
+                    ('Evaluated Pairs', 'evaluated'),
+                    ('Accuracy', 'accuracy'),
+                    ('FAR', 'far'),
+                    ('FRR', 'frr'),
+                    ('Coverage', 'coverage'),
+                    ('EER', 'eer')
+                ] %}
+                <tr>
+                    <th>{{ label }}</th>
+                    <td>{{ first[key] if first else 'N/A' }}</td>
+                    <td>{{ second[key] if second else 'N/A' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="field-help">These figures describe each experiment separately. Results from different pair sets or pair counts are not necessarily directly comparable. Only Qwen and Zero-shot have been implemented so far. EER is unavailable without threshold scores.</p>
+    {% else %}
+    <p class="note">No completed experiment with verified metrics is available for comparison.</p>
+    {% endif %}
+</section>
+
+<section class="panel ui-section">
+    <h2>Generate &amp; Download Reports</h2>
+    <p>Select a completed experiment and create its Excel and HTML reports using the saved CSV results. This does not run Qwen again.</p>
+    {% if completed_runs %}
+        <div class="table-scroll">
+            <table class="research-table results-report-table">
+                <thead>
+                <tr><th>Experiment</th><th>Generate</th><th>Excel Report</th><th>HTML Report</th></tr>
+                </thead>
+                <tbody>
+                {% for run in completed_runs %}
+                <tr>
+                    <td><code>{{ run.run_id }}</code></td>
+                    <td>
+                        <form method="post" action="{{ url_for('results.create_reports', run_id=run.run_id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="ui-secondary-button">Generate Reports</button>
+                        </form>
+                    </td>
+                    <td>
+                        {% if run.has_excel %}
+                        <a class="text-link" href="{{ url_for('results.download_report', run_id=run.run_id, report_type='excel') }}">Download Excel</a>
+                        {% else %}
+                        <span class="field-help">Not generated</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if run.has_html %}
+                        <a class="text-link" href="{{ url_for('results.download_report', run_id=run.run_id, report_type='html') }}">Download HTML</a>
+                        {% else %}
+                        <span class="field-help">Not generated</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="field-help">The HTML report omits private image paths and raw model responses. The detailed Excel report can include writer IDs and dataset file paths; keep it private.</p>
+    {% else %}
+        <p>No completed experiments are available for reporting.</p>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}
