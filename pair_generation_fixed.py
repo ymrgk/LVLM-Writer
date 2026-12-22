@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 
 
-DATASET_PATH = Path.home() / "Desktop" / "Database"
+DATASET_PATH = Path.home() / "OneDrive" / "Masaüstü" / "Database"
 OUTPUT_PATH = Path(__file__).resolve().parent / "pairs.csv"
 
 
