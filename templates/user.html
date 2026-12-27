@@ -1,0 +1,282 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="page-heading">
+
+    <div class="eyebrow">
+
+        USER AREA
+
+    </div>
+
+    <h1>Writer Verification</h1>
+
+    <p class="lead">
+
+        Upload two handwriting images to compare
+        their writing styles using the local
+        Qwen vision-language model.
+
+    </p>
+
+</section>
+
+
+<div class="panel upload-panel">
+
+    <h2>Compare Handwriting</h2>
+
+    <p>
+
+        Select two JPG or PNG images.
+        Both images are processed locally
+        for Zero-shot Writer Verification.
+
+    </p>
+
+
+    {% if error %}
+
+    <div class="error-message"
+         role="alert">
+
+        {{ error }}
+
+    </div>
+
+    {% endif %}
+
+
+    {% if decision %}
+
+    <div class="result-message"
+         role="status">
+
+        <div class="result-label">
+
+            Verification Result
+
+        </div>
+
+        <div class="result-value">
+
+            {{ decision }}
+
+        </div>
+
+        {% if prediction is not none %}
+
+        <p>
+
+            Model prediction: {{ prediction }}
+            ({{ "SAME" if prediction == 1 else "DIFFERENT" }})
+
+        </p>
+
+        {% else %}
+
+        <p>
+
+            The model response could not be
+            interpreted as SAME or DIFFERENT.
+
+        </p>
+
+        {% endif %}
+
+    </div>
+
+    {% endif %}
+
+
+    <form method="post"
+          action="{{ url_for('user_portal') }}"
+          enctype="multipart/form-data"
+          id="verify-form">
+
+        <div class="upload-grid">
+
+            <div class="upload-field">
+
+                <label for="image_1">
+
+                    Image 1
+
+                </label>
+
+                <input id="image_1"
+                       name="image_1"
+                       type="file"
+                       accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                       required>
+
+                <!-- İlk görüntü seçildiğinde tarayıcıda önizlenir. -->
+                <!-- Görüntü seçilmeden bu alan gizli kalır. -->
+                <img id="preview_1"
+                     hidden
+                     alt="Handwriting sample 1 preview"
+                     style="max-width:100%;max-height:280px;object-fit:contain;margin-top:12px;">
+
+                <span class="input-note">
+
+                    First handwriting sample
+
+                </span>
+
+            </div>
+
+
+            <div class="upload-field">
+
+                <label for="image_2">
+
+                    Image 2
+
+                </label>
+
+                <input id="image_2"
+                       name="image_2"
+                       type="file"
+                       accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                       required>
+
+                <!-- İkinci görüntü seçildiğinde tarayıcıda önizlenir. -->
+                <!-- Görüntünün en-boy oranı korunur. -->
+                <img id="preview_2"
+                     hidden
+                     alt="Handwriting sample 2 preview"
+                     style="max-width:100%;max-height:280px;object-fit:contain;margin-top:12px;">
+
+                <span class="input-note">
+
+                    Second handwriting sample
+
+                </span>
+
+            </div>
+
+        </div>
+
+
+        <button type="submit"
+                class="primary-button"
+                id="verify-button">
+
+            Compare Images
+
+        </button>
+
+    </form>
+
+
+    <div class="note">
+
+        Local processing only.
+        Uploaded images are held in a temporary
+        folder during comparison and deleted
+        after the request.
+
+        No user uploads are added to the research
+        dataset or saved in experiment reports.
+
+        Maximum combined upload size: 16 MB.
+
+    </div>
+
+
+    <p class="input-note">
+
+        This is a research prototype.
+        The result is a model prediction,
+        not proof of authorship.
+
+    </p>
+
+</div>
+
+
+<script>
+
+    // Önizleme için yerel dosyadan geçici tarayıcı adresi oluşturur.
+    // Görüntü karşılaştırma düğmesine basılana kadar
+    // sunucuya gönderilmez.
+    for (const n of [1, 2]) {
+
+        const input = document.getElementById(
+            "image_" + n
+        );
+
+        const preview = document.getElementById(
+            "preview_" + n
+        );
+
+        let objectUrl = null;
+
+
+        // Kullanıcı yeni bir görüntü seçtiğinde önizlemeyi günceller.
+        input.addEventListener("change", function () {
+
+            // Eski geçici adresi temizleyerek
+            // gereksiz bellek kullanımını engeller.
+            if (objectUrl) {
+
+                URL.revokeObjectURL(objectUrl);
+
+            }
+
+            objectUrl = null;
+
+            preview.removeAttribute("src");
+
+            preview.hidden = true;
+
+            const file = input.files[0];
+
+            // Görüntü seçilmediyse önizleme gösterilmez.
+            if (!file) {
+
+                return;
+
+            }
+
+            // Görüntüye yalnızca mevcut tarayıcıda
+            // kullanılabilecek geçici bir adres verir.
+            objectUrl = URL.createObjectURL(file);
+
+            preview.src = objectUrl;
+
+            preview.hidden = false;
+
+        });
+
+
+        // Görüntü tarayıcı tarafından okunamazsa
+        // bozuk görüntü önizlemesini gizler.
+        preview.addEventListener("error", function () {
+
+            preview.hidden = true;
+
+        });
+
+    }
+
+
+    // form gonderildiginde yanlislikla ikinci kez istek gonderilmesini engeller
+    document.getElementById("verify-form").addEventListener(
+        "submit",
+        function () {
+
+            const button = document.getElementById(
+                "verify-button"
+            );
+
+            button.disabled = true;
+
+            button.textContent = "Comparing images...";
+
+        }
+    );
+
+</script>
+
+{% endblock %}

@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="page-heading">
+
+    <div class="eyebrow">
+
+        RESEARCH AREA · PAIR PREVIEW
+
+    </div>
+
+    <h1>Handwriting Pair Preview</h1>
+
+    <p class="lead">
+
+        Select a recorded pair to inspect its
+        original handwriting samples locally.
+
+    </p>
+
+    <a class="text-link"
+       href="{{ url_for('results.results_page', first=run_id) }}">
+
+        ← Back to Results &amp; Reports
+
+    </a>
+
+</section>
+
+
+<section class="panel">
+
+    <p>
+
+        Run ID: <code>{{ run_id }}</code>
+
+    </p>
+
+    <!-- Çift seçilmeden hiçbir görüntü yüklenmez. -->
+    <form method="get"
+          action="{{ url_for('results.pair_preview', run_id=run_id) }}"
+          class="experiment-form">
+
+        <label for="pair-id">
+
+            Pair ID
+
+        </label>
+
+        <select id="pair-id"
+                name="pair_id"
+                required>
+
+            <option value="">
+
+                Select a pair
+
+            </option>
+
+            {% for pair_id in pairs %}
+
+            <option value="{{ pair_id }}"
+                    {% if selected == pair_id %}selected{% endif %}>
+
+                {{ pair_id }}
+
+            </option>
+
+            {% endfor %}
+
+        </select>
+
+        <button class="primary-button"
+                type="submit">
+
+            View Pair
+
+        </button>
+
+    </form>
+
+
+    <!-- Kullanıcı bir pair seçtiğinde iki görüntüyü yan yana gösterir. -->
+    {% if selected %}
+
+    <div class="upload-grid"
+         style="margin-top:20px;">
+
+        {% for side in [1, 2] %}
+
+        <div class="upload-field">
+
+            <h3>
+
+                Image {{ side }}
+
+            </h3>
+
+            <!-- Dosya yolu doğrudan tarayıcıya verilmez.
+                 Görüntü kontrollü Flask adresinden alınır. -->
+            <img src="{{ url_for('results.preview_image', run_id=run_id, side=side, pair_id=selected) }}"
+                 alt="Handwriting sample {{ side }}"
+                 style="width:100%;max-height:520px;object-fit:contain;">
+
+        </div>
+
+        {% endfor %}
+
+    </div>
+
+    <p class="field-help">
+
+        Images are viewed locally.
+        Original Database files are not modified.
+
+    </p>
+
+    {% endif %}
+
+</section>
+
+{% endblock %}

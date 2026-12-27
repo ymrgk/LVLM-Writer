@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-heading">
+    <div class="eyebrow">404</div>
+    <h1>Page Not Found</h1>
+    <p class="lead">The address you entered does not exist.</p>
+    <a class="text-link" href="{{ url_for('home') }}">Return to Home <span aria-hidden="true">→</span></a>
+</section>
+{% endblock %}
