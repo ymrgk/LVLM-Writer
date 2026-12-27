@@ -1,571 +1,1540 @@
-"""LVLM-Writer - Additional report analysis"""
+
+"""LVLM-Writer - Extended Experiment Reports
+
+Adds similarity scores, AI explanations and similarity distributions
+to existing experiment reports.
+"""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from html import escape
 
 import csv
 import json
 import re
-from html import escape
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import shutil
+
+from openpyxl import load_workbook
+from openpyxl.chart import BarChart, Reference
+from openpyxl.chart.layout import Layout, ManualLayout
+from openpyxl.chart.data_source import (
+    AxDataSource,
+    StrRef,
+    StrData,
+    StrVal,
+)
+
+from openpyxl.styles import (
+    Font,
+    PatternFill,
+    Alignment,
+    Border,
+    Side,
+)
+
+from openpyxl.utils import get_column_letter
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 from excel_reports.excel_manager import export_excel
 from excel_reports.report_generator import generate_report
 
 
-# Skor aralıkları çakışmaz.
-# 0 ve 100 dahil bütün tam sayıları kapsar.
-BINS = [
-    (0, 20),
-    (21, 40),
-    (41, 60),
-    (61, 80),
-    (81, 100)
+# Mevcut rapor dosyalarinin isimleri.
+EXCEL_NAME = "LVLM_Writer_Zero_Shot_Report.xlsx"
+HTML_NAME = "LVLM_Writer_Experiment_Report.html"
+
+
+# Rapor icin gereken CSV dosyalari.
+REPORT_INPUT_FILES = [
+    "predictions.csv",
+    "summary.csv",
+    "metrics.csv",
+    "confusion_matrix.csv",
+    "verification_issues.csv",
 ]
 
 
-# Kayıtlı model cevabından açıkça verilen karar,
-# açıklama ve similarity skorunu okur.
-# Model yeniden çalıştırılmaz ve eksik skorlar tahmin edilmez.
-def extract_fields(raw):
-
-    text = (raw or "").strip()
-
-    # Markdown kod bloğu varsa dışındaki işaretleri kaldırır.
-    fenced = re.fullmatch(
-        r"```(?:json|text)?[ \t]*\r?\n(.*?)\r?\n```",
-        text,
-        re.I | re.S
-    )
-
-    if fenced:
-        text = fenced.group(1).strip()
-
-    # Model JSON formatında cevap vermişse alanları doğrudan okur.
-    if text.startswith("{"):
-
-        try:
-            data = json.loads(text)
-
-        except ValueError:
-            return None, None, ""
-
-        if not isinstance(data, dict):
-            return None, None, ""
-
-        label = data.get("decision")
-        score = data.get("similarity")
-
-        explanation = data.get(
-            "explanation",
-            data.get("reason", "")
-        )
-
-    else:
-
-        # Düz metin cevaplarındaki gereksiz boş satırları kaldırır.
-        lines = [
-            line.strip()
-            for line in text.splitlines()
-            if line.strip()
-        ]
-
-        label = lines[-1] if lines else ""
-
-        if label.lower().startswith("decision:"):
-            label = label.split(":", 1)[1].strip()
-
-        # Yalnızca açıkça belirtilmiş similarity skorunu alır.
-        matches = re.findall(
-            r"^\s*Similarity:\s*([0-9]{1,3})[ \t]*$",
-            text,
-            re.I | re.M
-        )
-
-        score = int(matches[0]) if len(matches) == 1 else None
-
-        # Normal CoT için Reason, Detailed CoT için Explanation
-        # alanını okuyabilir.
-        match = re.search(
-            r"^(?:Explanation|Reason):[ \t]*(.*?)(?=\n\s*(?:Similarity|Decision):|\Z)",
-            text,
-            re.I | re.M | re.S
-        )
-
-        explanation = match.group(1).strip() if match else ""
-
-    prediction = {
-        "SAME": 1,
-        "DIFFERENT": 0
-    }.get(str(label).strip().upper())
-
-    # 0-100 aralığında olmayan veya geçersiz skorları kabul etmez.
-    if type(score) is not int or not 0 <= score <= 100:
-        score = None
-
-    if not isinstance(explanation, str):
-        explanation = ""
-
-    return prediction, score, explanation.strip()
+# Similarity Distribution skor araliklari.
+SCORE_RANGES = [
+    ("0-20", 0, 20),
+    ("21-40", 21, 40),
+    ("41-60", 41, 60),
+    ("61-80", 61, 80),
+    ("81-100", 81, 100),
+]
 
 
-# Yalnızca geçerli ve kaydedilmiş sayısal tahminlerin skorları
-# similarity dağılımına dahil edilir.
-# Unparsed ve Error cevaplar metriklere sonradan eklenmez.
-def collect_analysis(run_folder):
+# Excel renkleri.
+HEADER_COLOR = "304B63"
+WHITE_COLOR = "FFFFFF"
+GREEN_COLOR = "E2F0D9"
+RED_COLOR = "FCE4D6"
+LIGHT_BLUE = "EDF3F9"
+GENUINE_COLOR = "4472C4"
+IMPOSTOR_COLOR = "C0504D"
+BORDER_COLOR = "D9E2EC"
+TEXT_COLOR = "304B63"
 
-    with (run_folder / "predictions.csv").open(
+
+# =========================================================
+# READ PREDICTIONS
+# =========================================================
+
+def read_prediction_rows(run_folder):
+
+    file_path = Path(run_folder) / "predictions.csv"
+
+    with file_path.open(
+        "r",
         encoding="utf-8-sig",
         newline=""
     ) as file:
 
-        rows = list(csv.DictReader(file))
+        return list(csv.DictReader(file))
 
-    details = []
 
-    counts = {
-        "genuine": [0] * len(BINS),
-        "impostor": [0] * len(BINS)
+# =========================================================
+# RESPONSE PARSING
+# =========================================================
+
+# Model kararini ortak formata cevirir.
+def normalize_decision(value):
+
+    if value is None or isinstance(value, bool):
+        return None
+
+    value = str(value).strip().upper()
+    value = value.strip(" .")
+
+    if value in (
+        "1",
+        "SAME",
+        "SAME WRITER",
+        "SAME WRITERS"
+    ):
+        return 1
+
+    if value in (
+        "0",
+        "DIFFERENT",
+        "DIFFERENT WRITER",
+        "DIFFERENT WRITERS"
+    ):
+        return 0
+
+    return None
+
+
+# Modelin urettigi similarity score degerini kontrol eder.
+def normalize_score(value):
+
+    if value is None or isinstance(value, bool):
+        return None
+
+    value = str(value).strip()
+
+    match = re.fullmatch(
+        r"(\d{1,3})(?:\s*(?:/100|%))?",
+        value
+    )
+
+    if not match:
+        return None
+
+    score = int(match.group(1))
+
+    if 0 <= score <= 100:
+        return score
+
+    return None
+
+
+# JSON veya metin formatindaki model cevabini okur.
+def extract_fields(raw_response):
+
+    fields = {
+        "decision": None,
+        "similarity_score": None,
+        "explanation": "",
     }
 
-    missing = {
+    if not raw_response:
+        return fields
+
+    response = str(raw_response).strip()
+
+    # JSON veya text code fence temizlenir.
+    response = re.sub(
+        r"^```(?:json|text)?\s*",
+        "",
+        response,
+        flags=re.IGNORECASE
+    )
+
+    response = re.sub(
+        r"\s*```$",
+        "",
+        response
+    )
+
+    # -----------------------------------------------------
+    # JSON RESPONSE
+    # -----------------------------------------------------
+
+    try:
+        data = json.loads(response)
+
+    except (ValueError, TypeError):
+        data = None
+
+    if isinstance(data, dict):
+
+        normalized = {}
+
+        for key, value in data.items():
+
+            key = re.sub(
+                r"[^a-z0-9]+",
+                "_",
+                str(key).lower()
+            ).strip("_")
+
+            normalized[key] = value
+
+        for key in ("decision", "prediction"):
+
+            if key in normalized:
+
+                fields["decision"] = normalize_decision(
+                    normalized[key]
+                )
+
+                break
+
+        for key in (
+            "similarity_score",
+            "similarity_score_0_100",
+            "similarity"
+        ):
+
+            if key in normalized:
+
+                fields["similarity_score"] = normalize_score(
+                    normalized[key]
+                )
+
+                break
+
+        for key in (
+            "explanation",
+            "ai_explanation",
+            "reason",
+            "reasoning"
+        ):
+
+            value = normalized.get(key)
+
+            if isinstance(value, str) and value.strip():
+
+                fields["explanation"] = value.strip()
+
+                break
+
+        return fields
+
+    # -----------------------------------------------------
+    # TEXT RESPONSE
+    # -----------------------------------------------------
+
+    text = response.replace("**", "")
+
+    decision_matches = re.findall(
+        r"^\s*(?:Decision|Prediction)"
+        r"\s*:\s*([^\r\n]+)",
+        text,
+        flags=re.IGNORECASE | re.MULTILINE
+    )
+
+    if decision_matches:
+
+        fields["decision"] = normalize_decision(
+            decision_matches[-1]
+        )
+
+    else:
+
+        fields["decision"] = normalize_decision(text)
+
+    # Similarity score bilgisini okur.
+    score_matches = re.findall(
+        r"^\s*Similarity(?:\s+Score)?"
+        r"(?:\s*\([^)]*\))?"
+        r"\s*:\s*([^\r\n]+)",
+        text,
+        flags=re.IGNORECASE | re.MULTILINE
+    )
+
+    if score_matches:
+
+        fields["similarity_score"] = normalize_score(
+            score_matches[-1]
+        )
+
+    # Explanation veya Reason bilgisini okur.
+    explanation_matches = re.findall(
+        r"^\s*(?:AI Explanation|Explanation|Reason|Reasoning)"
+        r"\s*:\s*(.*?)"
+        r"(?=^\s*(?:Decision|Prediction|Similarity(?:\s+Score)?"
+        r"(?:\s*\([^)]*\))?|Image A|Image B|"
+        r"Differences|Similarities|Observations A|Observations B)"
+        r"\s*:|\Z)",
+        text,
+        flags=(
+            re.IGNORECASE
+            | re.MULTILINE
+            | re.DOTALL
+        )
+    )
+
+    if explanation_matches:
+
+        fields["explanation"] = (
+            explanation_matches[-1].strip()
+        )
+
+    return fields
+
+
+# =========================================================
+# VALIDATION
+# =========================================================
+
+# Prediction kaydinin gecerli olup olmadigini kontrol eder.
+def valid_prediction_row(row):
+
+    prediction = normalize_decision(
+        row.get("prediction")
+    )
+
+    ground_truth = normalize_decision(
+        row.get("ground_truth")
+    )
+
+    pair_type = str(
+        row.get("pair_type", "")
+    ).strip().lower()
+
+    result = str(
+        row.get("result", "")
+    ).strip().lower()
+
+    if prediction not in (0, 1):
+        return False
+
+    if ground_truth not in (0, 1):
+        return False
+
+    if result not in ("correct", "incorrect"):
+        return False
+
+    expected_type = (
+        "genuine"
+        if ground_truth == 1
+        else "impostor"
+    )
+
+    if pair_type != expected_type:
+        return False
+
+    expected_result = (
+        "correct"
+        if prediction == ground_truth
+        else "incorrect"
+    )
+
+    if result != expected_result:
+        return False
+
+    return True
+
+
+# =========================================================
+# COLLECT CREATIVITY ANALYSIS
+# =========================================================
+
+# Butun prompting stratejilerinden skor ve aciklama toplar.
+def collect_analysis(rows):
+
+    analysis = []
+
+    for row in rows:
+
+        original_prediction = normalize_decision(
+            row.get("prediction")
+        )
+
+        original_response = row.get(
+            "raw_response",
+            ""
+        )
+
+        supplementary_response = row.get(
+            "analysis_response",
+            ""
+        )
+
+        analysis_source = row.get(
+            "analysis_source",
+            ""
+        )
+
+        analysis_status = row.get(
+            "analysis_status",
+            ""
+        )
+
+        eligible = valid_prediction_row(row)
+
+        score = None
+        explanation = ""
+        supplementary_used = False
+
+        original_fields = extract_fields(
+            original_response
+        )
+
+        supplementary_fields = extract_fields(
+            supplementary_response
+        )
+
+        # Ek analiz cevabi varsa skor ve aciklama okunur.
+        # Karar uyusmazligi gecerli skorun silinmesine
+        # neden olmaz.
+        if (
+            eligible
+            and analysis_source == "supplementary"
+            and analysis_status in (
+                "completed",
+                "decision_disagreement"
+            )
+            and supplementary_response
+        ):
+
+            supplementary_prediction = (
+                supplementary_fields["decision"]
+            )
+
+            stored_prediction = normalize_decision(
+                row.get("analysis_prediction")
+            )
+
+            if (
+                supplementary_prediction in (0, 1)
+                and stored_prediction == supplementary_prediction
+            ):
+
+                score = supplementary_fields[
+                    "similarity_score"
+                ]
+
+                explanation = supplementary_fields[
+                    "explanation"
+                ]
+
+                supplementary_used = (
+                    score is not None
+                    or bool(explanation)
+                )
+
+        # Detailed CoT ve eski deney kayitlari desteklenir.
+        if not supplementary_used and eligible:
+
+            if (
+                original_fields["decision"]
+                == original_prediction
+            ):
+
+                score = original_fields[
+                    "similarity_score"
+                ]
+
+                explanation = original_fields[
+                    "explanation"
+                ]
+
+        # Gecersiz prediction kayitlari icin
+        # yapay skor olusturulmaz.
+        if not eligible:
+
+            score = None
+            explanation = ""
+
+        # Rapor icin sadece gerekli bilgiler tutulur.
+        analysis.append({
+
+            "pair_id": row.get(
+                "pair_id",
+                ""
+            ),
+
+            "pair_type": str(
+                row.get("pair_type", "")
+            ).strip().lower(),
+
+            "prediction": original_prediction,
+
+            "similarity_score": score,
+
+            "explanation": explanation,
+
+            "eligible": eligible,
+        })
+
+    return analysis
+
+
+# =========================================================
+# SIMILARITY DISTRIBUTION
+# =========================================================
+
+def calculate_distribution(analysis):
+
+    distribution = {
+
+        name: {
+            "genuine": 0,
+            "impostor": 0
+        }
+
+        for name, lower, upper in SCORE_RANGES
+    }
+
+    valid_scores = {
         "genuine": 0,
         "impostor": 0
     }
 
-    seen = set()
+    missing_scores = {
+        "genuine": 0,
+        "impostor": 0
+    }
 
-    for row in rows:
+    excluded = {
+        "genuine": 0,
+        "impostor": 0
+    }
 
-        prediction, score, explanation = extract_fields(
-            row.get("raw_response")
-        )
+    for item in analysis:
 
-        kind = row.get("pair_type")
-        truth = row.get("ground_truth")
-        saved = row.get("prediction")
-        pair_id = row.get("pair_id", "")
+        group = item["pair_type"]
 
-        # Ham cevaptaki kararın kaydedilen tahminle
-        # tutarlı olup olmadığını kontrol eder.
-        valid = (
-            bool(pair_id)
-            and pair_id not in seen
-            and kind in counts
-            and truth == ("1" if kind == "genuine" else "0")
-            and saved in ("0", "1")
-            and row.get("result") == (
-                "correct" if truth == saved else "incorrect"
-            )
-            and prediction is not None
-            and str(prediction) == saved
-        )
+        if group not in (
+            "genuine",
+            "impostor"
+        ):
+            continue
 
-        seen.add(pair_id)
+        if not item["eligible"]:
 
-        if not valid:
-            score = None
+            excluded[group] += 1
 
-        # Geçerli skorları genuine ve impostor olarak ayrı gruplar.
-        if kind in counts:
+            continue
 
-            if score is None:
-                missing[kind] += 1
+        score = item["similarity_score"]
 
-            else:
+        if score is None:
 
-                for index, (low, high) in enumerate(BINS):
+            missing_scores[group] += 1
 
-                    if low <= score <= high:
-                        counts[kind][index] += 1
-                        break
+            continue
 
-        details.append(
-            (pair_id, score, explanation)
-        )
+        valid_scores[group] += 1
 
-    return details, counts, missing
+        # Skor uygun araliga eklenir.
+        for name, lower, upper in SCORE_RANGES:
+
+            if lower <= score <= upper:
+
+                distribution[name][group] += 1
+
+                break
+
+    return (
+        distribution,
+        valid_scores,
+        missing_scores,
+        excluded
+    )
 
 
-# Orijinal Excel sayfaları korunur.
-# Yalnızca yeni sütunlar ve similarity dağılım sayfası eklenir.
-def enhance_excel(path, details, counts, missing):
+# =========================================================
+# EXCEL FORMATTING
+# =========================================================
 
-    from openpyxl import load_workbook
-    from openpyxl.chart import BarChart, Reference
-    from openpyxl.styles import Alignment, Font, PatternFill
-    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+# Model cevabinin Excel formulu olarak yorumlanmasini engeller.
+def set_text_cell(cell, value):
 
-    workbook = load_workbook(path)
+    value = ILLEGAL_CHARACTERS_RE.sub(
+        "",
+        str(value or "")
+    )
+
+    cell.value = value[:32767]
+    cell.data_type = "s"
+
+
+# Sutun basligi tasarimi.
+def style_header(cell):
+
+    cell.fill = PatternFill(
+        fill_type="solid",
+        fgColor=HEADER_COLOR
+    )
+
+    cell.font = Font(
+        bold=True,
+        color=WHITE_COLOR
+    )
+
+    cell.alignment = Alignment(
+        horizontal="center",
+        vertical="center",
+        wrap_text=True
+    )
+
+
+# Tablo hucrelerinin kenarliklarini ayarlar.
+def style_table_cell(cell):
+
+    thin = Side(
+        style="thin",
+        color=BORDER_COLOR
+    )
+
+    cell.border = Border(
+        left=thin,
+        right=thin,
+        top=thin,
+        bottom=thin
+    )
+
+    cell.alignment = Alignment(
+        vertical="center"
+    )
+
+
+# =========================================================
+# PREDICTIONS SHEET
+# =========================================================
+
+# Predictions sayfasina sadece similarity score
+# ve AI explanation sutunlari eklenir.
+def extend_predictions_sheet(workbook, analysis):
 
     sheet = workbook["Predictions"]
 
-    # Mevcut sütunları silmeden tablonun sonuna yeni alanlar ekler.
-    start = sheet.max_column + 1
+    first_column = sheet.max_column + 1
 
-    for col, title in [
-        (start, "Similarity (0-100)"),
-        (start + 1, "AI Explanation")
-    ]:
+    headers = [
+        "Similarity Score (0-100)",
+        "AI Explanation",
+    ]
 
-        cell = sheet.cell(1, col, title)
+    for offset, header in enumerate(headers):
 
-        cell.font = Font(
-            bold=True,
-            color="FFFFFF"
+        cell = sheet.cell(
+            row=1,
+            column=first_column + offset,
+            value=header
         )
 
-        cell.fill = PatternFill(
-            "solid",
-            fgColor="314A66"
-        )
+        style_header(cell)
 
-        sheet.column_dimensions[cell.column_letter].width = (
-            24 if col == start else 80
-        )
-
-    # Her pair için modelin ürettiği skor ve açıklamayı kaydeder.
-    for index, (_, score, explanation) in enumerate(
-        details,
+    for row_number, item in enumerate(
+        analysis,
         start=2
     ):
 
-        sheet.cell(
-            index,
-            start,
-            score if score is not None else "N/A"
+        # -------------------------------------------------
+        # SIMILARITY SCORE
+        # -------------------------------------------------
+
+        score_cell = sheet.cell(
+            row=row_number,
+            column=first_column
         )
 
-        text = (
-            ILLEGAL_CHARACTERS_RE.sub("", explanation)[:32767]
-            or "N/A"
+        if item["similarity_score"] is not None:
+
+            score_cell.value = item[
+                "similarity_score"
+            ]
+
+            score_cell.number_format = "0"
+
+        else:
+
+            score_cell.value = None
+
+        score_cell.alignment = Alignment(
+            horizontal="center",
+            vertical="center"
         )
 
-        cell = sheet.cell(
-            index,
-            start + 1,
-            text
+        # -------------------------------------------------
+        # AI EXPLANATION
+        # -------------------------------------------------
+
+        explanation_cell = sheet.cell(
+            row=row_number,
+            column=first_column + 1
         )
 
-        # Modelin ürettiği metnin Excel formülü olarak
-        # çalıştırılmasını engeller.
-        cell.data_type = "s"
+        set_text_cell(
+            explanation_cell,
+            item["explanation"]
+        )
 
-        cell.alignment = Alignment(
+        explanation_cell.alignment = Alignment(
             wrap_text=True,
-            vertical="top"
+            vertical="center"
         )
 
-        sheet.row_dimensions[index].height = 45
-
-    # Confusion Matrix sayfası zaten mevcut.
-    # Doğrulanmış TP, TN, FP ve FN değerlerini değiştirmez.
-    matrix = workbook["Confusion Matrix"]
-
-    # Doğru tahminleri yeşil renkle gösterir.
-    for address in ("B2", "C3"):
-
-        matrix[address].fill = PatternFill(
-            "solid",
-            fgColor="DCFCE7"
+        # Aciklama uzunluguna gore satir yuksekligi.
+        explanation_length = len(
+            item["explanation"]
         )
 
-    # Yanlış tahminleri kırmızı renkle gösterir.
-    for address in ("C2", "B3"):
-
-        matrix[address].fill = PatternFill(
-            "solid",
-            fgColor="FEE2E2"
+        estimated_lines = max(
+            1,
+            (explanation_length + 95) // 96
         )
 
-    matrix.column_dimensions["B"].width = 24
-    matrix.column_dimensions["C"].width = 24
+        row_height = min(
+            180,
+            max(
+                35,
+                estimated_lines * 18
+            )
+        )
 
-    matrix["A5"] = (
-        "Only evaluated binary predictions are included."
+        sheet.row_dimensions[row_number].height = max(
+            sheet.row_dimensions[row_number].height or 15,
+            row_height
+        )
+
+    # Similarity Score sutun genisligi.
+    sheet.column_dimensions[
+        get_column_letter(first_column)
+    ].width = 28
+
+    # AI Explanation sutun genisligi.
+    sheet.column_dimensions[
+        get_column_letter(first_column + 1)
+    ].width = 100
+
+    sheet.row_dimensions[1].height = 30
+
+    sheet.auto_filter.ref = sheet.dimensions
+
+    sheet.freeze_panes = "A2"
+
+
+# =========================================================
+# CONFUSION MATRIX
+# =========================================================
+
+def style_confusion_matrix(workbook):
+
+    if "Confusion Matrix" not in workbook.sheetnames:
+
+        return
+
+    sheet = workbook["Confusion Matrix"]
+
+    for cell in sheet[1]:
+
+        style_header(cell)
+
+    # True Positive
+    sheet["B2"].fill = PatternFill(
+        fill_type="solid",
+        fgColor=GREEN_COLOR
     )
 
-    # Similarity skorlarının dağılımı için ayrı Excel sayfası oluşturur.
-    distribution = workbook.create_sheet(
-        "Similarity Distribution"
+    # False Negative
+    sheet["C2"].fill = PatternFill(
+        fill_type="solid",
+        fgColor=RED_COLOR
     )
 
-    distribution.append([
+    # False Positive
+    sheet["B3"].fill = PatternFill(
+        fill_type="solid",
+        fgColor=RED_COLOR
+    )
+
+    # True Negative
+    sheet["C3"].fill = PatternFill(
+        fill_type="solid",
+        fgColor=GREEN_COLOR
+    )
+
+
+# =========================================================
+# SIMILARITY DISTRIBUTION SHEET
+# =========================================================
+
+# Aciklamalari birlestirilmis hucrelerde gosterir.
+# Yazilarin grafigin arkasinda kalmasini engeller.
+def write_distribution_note(
+    sheet,
+    row_number,
+    message
+):
+
+    sheet.merge_cells(
+        start_row=row_number,
+        start_column=1,
+        end_row=row_number,
+        end_column=8
+    )
+
+    cell = sheet.cell(
+        row=row_number,
+        column=1
+    )
+
+    cell.value = message
+
+    cell.font = Font(
+        size=11,
+        color=TEXT_COLOR
+    )
+
+    cell.alignment = Alignment(
+        vertical="center",
+        wrap_text=True
+    )
+
+    sheet.row_dimensions[row_number].height = 30
+
+
+# Similarity Distribution tablosunu ve grafigini olusturur.
+def create_distribution_sheet(workbook, analysis):
+
+    sheet_name = "Similarity Distribution"
+
+    if sheet_name in workbook.sheetnames:
+
+        del workbook[sheet_name]
+
+    sheet = workbook.create_sheet(
+        sheet_name
+    )
+
+    (
+        distribution,
+        valid_scores,
+        missing_scores,
+        excluded
+    ) = calculate_distribution(analysis)
+
+    # -----------------------------------------------------
+    # TABLE
+    # -----------------------------------------------------
+
+    sheet.append([
         "Score range",
         "Genuine",
         "Impostor"
     ])
 
-    for index, (low, high) in enumerate(BINS):
+    for name, lower, upper in SCORE_RANGES:
 
-        distribution.append([
-            f"{low}-{high}",
-            counts["genuine"][index],
-            counts["impostor"][index]
+        sheet.append([
+            name,
+            distribution[name]["genuine"],
+            distribution[name]["impostor"]
         ])
 
-    # Kaç geçerli skor bulunduğunu ayrıca gösterir.
-    distribution.append([
+    sheet.append([
         "Valid scores",
-        sum(counts["genuine"]),
-        sum(counts["impostor"])
+        valid_scores["genuine"],
+        valid_scores["impostor"]
     ])
 
-    distribution.append([
+    sheet.append([
         "No eligible score",
-        missing["genuine"],
-        missing["impostor"]
+        missing_scores["genuine"],
+        missing_scores["impostor"]
     ])
 
-    distribution.append([
-        "Scores are uncalibrated model estimates, not probabilities."
+    sheet.append([
+        "Excluded predictions",
+        excluded["genuine"],
+        excluded["impostor"]
     ])
 
-    distribution.append([
-        "Unparsed, errors and missing/invalid scores are excluded from the chart."
-    ])
+    # Tablo bicimlendirmesi.
+    for cell in sheet[1]:
 
-    for cell in distribution[1]:
+        style_header(cell)
 
-        cell.font = Font(
-            bold=True,
-            color="FFFFFF"
-        )
+    sheet.row_dimensions[1].height = 28
 
-        cell.fill = PatternFill(
-            "solid",
-            fgColor="314A66"
-        )
+    for row_number in range(2, 10):
 
-    for col in ("A", "B", "C"):
-        distribution.column_dimensions[col].width = 24
+        sheet.row_dimensions[row_number].height = 22
 
-    distribution.freeze_panes = "A2"
+        for column_number in range(1, 4):
 
-    # Geçerli similarity değerleri varsa Excel grafiği oluşturur.
-    if sum(map(sum, counts.values())):
-
-        chart = BarChart()
-
-        chart.title = "Similarity Distribution"
-
-        chart.x_axis.title = (
-            "Model-estimated similarity"
-        )
-
-        chart.y_axis.title = "Number of pairs"
-
-        chart.add_data(
-            Reference(
-                distribution,
-                min_col=2,
-                max_col=3,
-                min_row=1,
-                max_row=6
-            ),
-            titles_from_data=True
-        )
-
-        chart.set_categories(
-            Reference(
-                distribution,
-                min_col=1,
-                min_row=2,
-                max_row=6
+            cell = sheet.cell(
+                row=row_number,
+                column=column_number
             )
-        )
 
-        chart.width = 22
-        chart.height = 12
+            style_table_cell(cell)
 
-        distribution.add_chart(
-            chart,
-            "E2"
-        )
+            if column_number in (2, 3):
 
-    else:
+                cell.alignment = Alignment(
+                    horizontal="center",
+                    vertical="center"
+                )
 
-        # Standard Zero-shot gibi skor üretmeyen deneylerde
-        # yanıltıcı bir grafik oluşturmaz.
-        distribution["E2"] = (
+            if row_number >= 7:
+
+                cell.font = Font(
+                    bold=True,
+                    color=TEXT_COLOR
+                )
+
+                cell.fill = PatternFill(
+                    fill_type="solid",
+                    fgColor=LIGHT_BLUE
+                )
+
+    # Sutun genislikleri.
+    sheet.column_dimensions["A"].width = 30
+    sheet.column_dimensions["B"].width = 18
+    sheet.column_dimensions["C"].width = 18
+
+    for column in ("D", "E", "F", "G", "H"):
+
+        sheet.column_dimensions[column].width = 12
+
+    # -----------------------------------------------------
+    # NOTES
+    # -----------------------------------------------------
+
+    write_distribution_note(
+        sheet,
+        11,
+        "Scores are uncalibrated model estimates, not probabilities."
+    )
+
+    write_distribution_note(
+        sheet,
+        12,
+        "Missing or invalid scores and invalid predictions "
+        "are excluded from the chart."
+    )
+
+    write_distribution_note(
+        sheet,
+        13,
+        "Scores and explanations may be generated by a separate "
+        "analysis and do not modify verification results."
+    )
+
+    # -----------------------------------------------------
+    # CHART
+    # -----------------------------------------------------
+
+    if sum(valid_scores.values()) == 0:
+
+        write_distribution_note(
+            sheet,
+            15,
             "No eligible similarity scores for this run."
         )
 
-    workbook.save(path)
-    workbook.close()
+        return
 
+    # Grafik basligi tablo ve aciklamalarin altinda.
+    sheet.merge_cells("A15:H15")
 
-# İndirilen HTML raporuna similarity dağılımını ekler.
-# Ana web sitesine herhangi bir grafik eklemez.
-# HTML raporunun gizliliğini korumak için ham cevaplar ve
-# detaylı AI açıklamaları yalnızca Excel'de kalır.
-def enhance_html(path, details, counts, missing):
+    sheet["A15"] = "Similarity Distribution"
 
-    total = sum(map(sum, counts.values()))
-
-    largest = max(
-        [1] + counts["genuine"] + counts["impostor"]
+    sheet["A15"].font = Font(
+        size=16,
+        bold=True,
+        color=TEXT_COLOR
     )
 
-    rows = []
+    sheet.row_dimensions[15].height = 28
 
-    for index, (low, high) in enumerate(BINS):
+    # Eksen basliklari grafik disinda gosterilir.
+    sheet.merge_cells("A16:H16")
 
-        cells = []
+    sheet["A16"] = (
+        "Horizontal axis: Similarity score (0-100) | "
+        "Vertical axis: Number of pairs"
+    )
 
-        for kind, color in (
-            ("genuine", "#4782b0"),
-            ("impostor", "#b97850")
-        ):
+    sheet["A16"].font = Font(
+        size=11,
+        color=TEXT_COLOR
+    )
 
-            n = counts[kind][index]
+    sheet["A16"].alignment = Alignment(
+        wrap_text=True,
+        vertical="center"
+    )
 
-            cells.append(
-                f'<td>{n}<div style="background:{color};'
-                f'height:8px;width:{100*n/largest:.1f}%">'
-                f'</div></td>'
+    sheet.row_dimensions[16].height = 28
+
+    chart = BarChart()
+
+    chart.type = "col"
+    chart.grouping = "clustered"
+    chart.overlap = 0
+
+    # Basliklar grafik disina tasindigi icin
+    # grafik icindeki yazilar birbirine girmez.
+    chart.title = None
+    chart.x_axis.title = None
+    chart.y_axis.title = None
+
+    chart.x_axis.delete = False
+    chart.y_axis.delete = False
+
+    chart.x_axis.tickLblPos = "low"
+    chart.y_axis.tickLblPos = "nextTo"
+
+    chart.y_axis.scaling.min = 0
+
+    maximum_count = max(
+
+        [
+            count
+
+            for values in distribution.values()
+
+            for count in values.values()
+        ] + [1]
+    )
+
+    if maximum_count <= 10:
+
+        chart.y_axis.majorUnit = 1
+
+    chart.gapWidth = 100
+
+    # Grafik boyutlari cm cinsindendir.
+    chart.width = 24
+    chart.height = 13
+
+    # Legend sag tarafta ayri alan kullanir.
+    chart.legend.position = "r"
+    chart.legend.overlay = False
+
+    # Grafik icindeki plot alanini ayarlar.
+    chart.layout = Layout(
+
+        manualLayout=ManualLayout(
+
+            layoutTarget="inner",
+
+            xMode="edge",
+            yMode="edge",
+
+            wMode="factor",
+            hMode="factor",
+
+            x=0.10,
+            y=0.10,
+
+            w=0.70,
+            h=0.75
+        )
+    )
+
+    # Yalnizca similarity score araliklari grafige eklenir.
+    data = Reference(
+        sheet,
+        min_col=2,
+        max_col=3,
+        min_row=1,
+        max_row=6
+    )
+
+    categories = Reference(
+        sheet,
+        min_col=1,
+        min_row=2,
+        max_row=6
+    )
+
+    chart.add_data(
+        data,
+        titles_from_data=True
+    )
+
+    chart.set_categories(categories)
+
+    # Skor araliklari metin olarak saklanir.
+    category_labels = [
+        name
+        for name, lower, upper in SCORE_RANGES
+    ]
+
+    for series in chart.series:
+
+        series.cat = AxDataSource(
+
+            strRef=StrRef(
+
+                f="'Similarity Distribution'!$A$2:$A$6",
+
+                strCache=StrData(
+
+                    ptCount=len(category_labels),
+
+                    pt=[
+
+                        StrVal(
+                            idx=index,
+                            v=label
+                        )
+
+                        for index, label in enumerate(
+                            category_labels
+                        )
+                    ]
+                )
             )
-
-        rows.append(
-            f'<tr><th>{low}-{high}</th>'
-            f'{"".join(cells)}</tr>'
         )
 
-    # HTML raporunda yalnızca pair kimliği ve similarity skoru gösterilir.
-    score_rows = "".join(
-        f'<tr><td>{escape(pair_id)}</td>'
-        f'<td>{score if score is not None else "N/A"}</td></tr>'
-        for pair_id, score, _ in details
+    # Genuine rengi.
+    chart.series[0].graphicalProperties.solidFill = (
+        GENUINE_COLOR
     )
 
-    section = f"""
+    chart.series[0].graphicalProperties.line.noFill = True
+
+    # Impostor rengi.
+    chart.series[1].graphicalProperties.solidFill = (
+        IMPOSTOR_COLOR
+    )
+
+    chart.series[1].graphicalProperties.line.noFill = True
+
+    # Grafik tablo ve aciklamalarin altinda bulunur.
+    sheet.add_chart(
+        chart,
+        "A17"
+    )
+
+
+# =========================================================
+# ENHANCE EXCEL
+# =========================================================
+
+def enhance_excel(excel_path, analysis):
+
+    workbook = load_workbook(
+        excel_path
+    )
+
+    try:
+
+        extend_predictions_sheet(
+            workbook,
+            analysis
+        )
+
+        style_confusion_matrix(
+            workbook
+        )
+
+        create_distribution_sheet(
+            workbook,
+            analysis
+        )
+
+        if "Overview" in workbook.sheetnames:
+
+            workbook["Overview"]["A1"] = (
+                "LVLM-WRITER | EXPERIMENT REPORT"
+            )
+
+        workbook.save(
+            excel_path
+        )
+
+    finally:
+
+        workbook.close()
+
+
+# =========================================================
+# ENHANCE HTML REPORT
+# =========================================================
+
+def enhance_html(html_path, analysis):
+
+    html_path = Path(html_path)
+
+    content = html_path.read_text(
+        encoding="utf-8"
+    )
+
+    (
+        distribution,
+        valid_scores,
+        missing_scores,
+        excluded
+    ) = calculate_distribution(analysis)
+
+    maximum_count = max(
+
+        [
+            count
+
+            for values in distribution.values()
+
+            for count in values.values()
+        ] + [1]
+    )
+
+    distribution_rows = []
+
+    for name, lower, upper in SCORE_RANGES:
+
+        genuine_count = distribution[name]["genuine"]
+
+        impostor_count = distribution[name]["impostor"]
+
+        genuine_width = (
+            genuine_count / maximum_count * 100
+        )
+
+        impostor_width = (
+            impostor_count / maximum_count * 100
+        )
+
+        distribution_rows.append(
+
+            f"""
+            <tr>
+
+                <td>{escape(name)}</td>
+
+                <td>
+
+                    <div style="
+                        background:#4472C4;
+                        width:{genuine_width:.2f}%;
+                        height:14px;
+                        border-radius:3px;
+                    "></div>
+
+                    {genuine_count}
+
+                </td>
+
+                <td>
+
+                    <div style="
+                        background:#C0504D;
+                        width:{impostor_width:.2f}%;
+                        height:14px;
+                        border-radius:3px;
+                    "></div>
+
+                    {impostor_count}
+
+                </td>
+
+            </tr>
+            """
+        )
+
+    score_rows = []
+
+    for item in analysis:
+
+        score = item["similarity_score"]
+
+        score_text = (
+            str(score)
+            if score is not None
+            else "N/A"
+        )
+
+        score_rows.append(
+
+            f"""
+            <tr>
+
+                <td>
+                    {escape(str(item["pair_id"]))}
+                </td>
+
+                <td>
+                    {escape(item["pair_type"])}
+                </td>
+
+                <td>
+                    {escape(score_text)}
+                </td>
+
+            </tr>
+            """
+        )
+
+    if sum(valid_scores.values()) == 0:
+
+        distribution_notice = """
+        <p>No eligible similarity scores for this run.</p>
+        """
+
+    else:
+
+        distribution_notice = ""
+
+    extra_section = f"""
+
     <section class="panel">
 
         <h2>Similarity Distribution</h2>
 
-        <p class="note">
-            Uncalibrated model estimates;
-            only eligible binary predictions
-            with valid scores are included.
-        </p>
-
-        <p>
-            Valid scores: {total}.
-            No eligible score: {sum(missing.values())}.
-        </p>
+        {distribution_notice}
 
         <table>
 
-            <tr>
-                <th>Score range</th>
-                <th>Genuine</th>
-                <th>Impostor</th>
-            </tr>
+            <thead>
 
-            {''.join(rows)}
+                <tr>
 
-        </table>
+                    <th>Score range</th>
 
-        {"<p>No eligible similarity scores for this run.</p>" if not total else ""}
+                    <th>Genuine</th>
 
-        <h2 style="margin-top:20px">
-            Pair Similarity Scores
-        </h2>
+                    <th>Impostor</th>
 
-        <table>
+                </tr>
 
-            <tr>
-                <th>Pair ID</th>
-                <th>Model-estimated similarity (0-100)</th>
-            </tr>
+            </thead>
 
-            {score_rows}
+            <tbody>
+
+                {"".join(distribution_rows)}
+
+                <tr>
+
+                    <th>Valid scores</th>
+
+                    <td>{valid_scores["genuine"]}</td>
+
+                    <td>{valid_scores["impostor"]}</td>
+
+                </tr>
+
+                <tr>
+
+                    <th>No eligible score</th>
+
+                    <td>{missing_scores["genuine"]}</td>
+
+                    <td>{missing_scores["impostor"]}</td>
+
+                </tr>
+
+                <tr>
+
+                    <th>Excluded predictions</th>
+
+                    <td>{excluded["genuine"]}</td>
+
+                    <td>{excluded["impostor"]}</td>
+
+                </tr>
+
+            </tbody>
 
         </table>
 
         <p class="note">
-            Detailed AI explanations are available
-            in the private Excel report.
+
+            Scores are uncalibrated model estimates,
+            not probabilities.
+
+        </p>
+
+        <p class="note">
+
+            Scores may be generated by a separate analysis
+            and do not modify verification results.
+
         </p>
 
     </section>
+
+    <section class="panel">
+
+        <h2>Pair Similarity Scores</h2>
+
+        <table>
+
+            <thead>
+
+                <tr>
+
+                    <th>Pair ID</th>
+
+                    <th>Pair Type</th>
+
+                    <th>Similarity Score (0-100)</th>
+
+                </tr>
+
+            </thead>
+
+            <tbody>
+
+                {"".join(score_rows)}
+
+            </tbody>
+
+        </table>
+
+        <p class="note">
+
+            AI explanations are available
+            in the local Excel report.
+
+        </p>
+
+    </section>
+
     """
 
-    html = path.read_text(
-        encoding="utf-8"
+    content = content.replace(
+        "Zero-Shot Experiment Report",
+        "Experiment Report"
     )
 
-    if "</main>" not in html:
+    if "</main>" in content:
 
-        raise ValueError(
-            "Original HTML report structure not found"
+        content = content.replace(
+            "</main>",
+            extra_section + "\n</main>",
+            1
         )
 
-    # Yeni bölümü mevcut HTML raporunun sonuna ekler.
-    path.write_text(
-        html.replace(
-            "</main>",
-            section + "\n</main>",
+    elif "</body>" in content:
+
+        content = content.replace(
+            "</body>",
+            extra_section + "\n</body>",
             1
-        ),
+        )
+
+    else:
+
+        content += extra_section
+
+    html_path.write_text(
+        content,
         encoding="utf-8"
     )
 
 
-# Mevcut rapor modüllerini çalıştırır ve yeni analizleri ekler.
-# Geçici klasör kullanarak başarısız rapor üretiminin
-# eski raporları yarım bırakmasını engeller.
+# =========================================================
+# GENERATE EXTENDED REPORTS
+# =========================================================
+
 def generate_extended_reports(run_folder):
 
     run_folder = Path(run_folder)
 
-    details, counts, missing = collect_analysis(
+    rows = read_prediction_rows(
         run_folder
     )
 
-    with TemporaryDirectory(dir=run_folder) as folder:
+    analysis = collect_analysis(
+        rows
+    )
 
-        from shutil import copy2
+    # Raporlar once gecici klasorde olusturulur.
+    with TemporaryDirectory(
 
-        temp = Path(folder)
+        prefix="lvlm_reports_"
 
-        # Orijinal deney dosyaları değiştirilmez.
-        for name in (
-            "predictions.csv",
-            "summary.csv",
-            "metrics.csv",
-            "confusion_matrix.csv",
-            "verification_issues.csv"
-        ):
+    ) as temporary_folder:
 
-            copy2(
-                run_folder / name,
-                temp / name
+        temporary_folder = Path(
+            temporary_folder
+        )
+
+        for file_name in REPORT_INPUT_FILES:
+
+            shutil.copy2(
+
+                run_folder / file_name,
+
+                temporary_folder / file_name
             )
 
-        # Önce mevcut Excel ve HTML raporları oluşturulur.
-        excel_path = export_excel(temp)
+        # Mevcut Excel rapor ureticisi.
+        excel_path = export_excel(
+            temporary_folder
+        )
 
-        html_path, _, _ = generate_report(temp)
+        # Mevcut HTML rapor ureticisi.
+        html_result = generate_report(
+            temporary_folder
+        )
 
-        # Daha sonra yeni analizler raporlara eklenir.
+        if isinstance(html_result, tuple):
+
+            html_path = html_result[0]
+
+        else:
+
+            html_path = html_result
+
         enhance_excel(
             excel_path,
-            details,
-            counts,
-            missing
+            analysis
         )
 
         enhance_html(
             html_path,
-            details,
-            counts,
-            missing
+            analysis
         )
 
-        # Tamamlanan raporlar deney klasörüne taşınır.
-        excel_path.replace(
-            run_folder / excel_path.name
+        final_excel = run_folder / EXCEL_NAME
+
+        final_html = run_folder / HTML_NAME
+
+        shutil.copy2(
+            excel_path,
+            final_excel
         )
 
-        html_path.replace(
-            run_folder / html_path.name
+        shutil.copy2(
+            html_path,
+            final_html
         )
+
+    print("Extended reports generated successfully")
+
+    print("Excel:", final_excel)
+
+    print("HTML:", final_html)
+
+    return final_excel, final_html

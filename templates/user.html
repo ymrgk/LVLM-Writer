@@ -4,19 +4,14 @@
 <section class="page-heading">
 
     <div class="eyebrow">
-
-        USER AREA
-
+        USER PORTAL
     </div>
 
     <h1>Writer Verification</h1>
 
     <p class="lead">
-
-        Upload two handwriting images to compare
-        their writing styles using the local
-        Qwen vision-language model.
-
+        Compare two handwriting samples to determine
+        whether they belong to the same writer.
     </p>
 
 </section>
@@ -27,11 +22,7 @@
     <h2>Compare Handwriting</h2>
 
     <p>
-
-        Select two JPG or PNG images.
-        Both images are processed locally
-        for Zero-shot Writer Verification.
-
+        Choose a model and upload two handwriting images.
     </p>
 
 
@@ -64,12 +55,28 @@
 
         </div>
 
-        {% if prediction is not none %}
+        <!-- Tahminde kullanılan gerçek modelin adı gösterilir. -->
+        <p>
+
+            Model: {{ result_model }}
+
+        </p>
+
+        {% if prediction == 1 %}
 
         <p>
 
-            Model prediction: {{ prediction }}
-            ({{ "SAME" if prediction == 1 else "DIFFERENT" }})
+            The model predicts that both samples
+            were written by the same person.
+
+        </p>
+
+        {% elif prediction == 0 %}
+
+        <p>
+
+            The model predicts that the samples
+            were written by different people.
 
         </p>
 
@@ -77,8 +84,7 @@
 
         <p>
 
-            The model response could not be
-            interpreted as SAME or DIFFERENT.
+            The model could not make a valid decision.
 
         </p>
 
@@ -93,6 +99,42 @@
           action="{{ url_for('user_portal') }}"
           enctype="multipart/form-data"
           id="verify-form">
+
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ csrf_token() }}">
+
+
+        <!-- Researcher Portal ile aynı model listesi kullanılır. -->
+        <!-- Model isimleri Python modülünden otomatik olarak alınır. -->
+        <div style="margin-bottom:24px;">
+
+            <label for="model">
+
+                Model
+
+            </label>
+
+            <select id="model"
+                    name="model"
+                    required
+                    style="display:block;width:100%;margin-top:8px;">
+
+                {% for key, label in model_options.items() %}
+
+                <option value="{{ key }}"
+                        {% if key == selected_model %}selected{% endif %}>
+
+                    {{ label }}
+
+                </option>
+
+                {% endfor %}
+
+            </select>
+
+        </div>
+
 
         <div class="upload-grid">
 
@@ -115,7 +157,10 @@
                 <img id="preview_1"
                      hidden
                      alt="Handwriting sample 1 preview"
-                     style="max-width:100%;max-height:280px;object-fit:contain;margin-top:12px;">
+                     style="max-width:100%;
+                            max-height:280px;
+                            object-fit:contain;
+                            margin-top:12px;">
 
                 <span class="input-note">
 
@@ -145,7 +190,10 @@
                 <img id="preview_2"
                      hidden
                      alt="Handwriting sample 2 preview"
-                     style="max-width:100%;max-height:280px;object-fit:contain;margin-top:12px;">
+                     style="max-width:100%;
+                            max-height:280px;
+                            object-fit:contain;
+                            margin-top:12px;">
 
                 <span class="input-note">
 
@@ -169,26 +217,25 @@
     </form>
 
 
+    <p class="field-help">
+
+        JPG or PNG · Maximum total upload size: 16 MB
+
+    </p>
+
+
     <div class="note">
 
-        Local processing only.
-        Uploaded images are held in a temporary
-        folder during comparison and deleted
-        after the request.
-
-        No user uploads are added to the research
-        dataset or saved in experiment reports.
-
-        Maximum combined upload size: 16 MB.
+        Your images are processed locally and are not saved
+        after verification.
 
     </div>
 
 
     <p class="input-note">
 
-        This is a research prototype.
-        The result is a model prediction,
-        not proof of authorship.
+        Verification results are model predictions,
+        not definitive proof of authorship.
 
     </p>
 
@@ -232,12 +279,14 @@
 
             const file = input.files[0];
 
+
             // Görüntü seçilmediyse önizleme gösterilmez.
             if (!file) {
 
                 return;
 
             }
+
 
             // Görüntüye yalnızca mevcut tarayıcıda
             // kullanılabilecek geçici bir adres verir.
@@ -255,6 +304,18 @@
         preview.addEventListener("error", function () {
 
             preview.hidden = true;
+
+        });
+
+
+        // Sayfadan ayrılırken geçici görüntü adresini temizler.
+        window.addEventListener("pagehide", function () {
+
+            if (objectUrl) {
+
+                URL.revokeObjectURL(objectUrl);
+
+            }
 
         });
 
