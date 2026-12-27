@@ -1,6 +1,3 @@
-cd "$HOME/Desktop/lvlm-writer-yagmur"
-
-cat > README.md <<'EOF'
 # LVLM-Writer
 
 Large Vision-Language Models for Writer Verification
