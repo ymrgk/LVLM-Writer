@@ -99,6 +99,7 @@ def load_pairs(output_folder, pair_type):
         # genuine icin ayni yazar, impostor icin iki farkli yazar kullanilir
         writer_1 = row["writer_id"] if pair_type == "genuine" else row["writer_1_id"]
         writer_2 = row["writer_id"] if pair_type == "genuine" else row["writer_2_id"]
+
         if not writer_1 or not writer_2 or (pair_type == "impostor" and writer_1 == writer_2):
             raise ValueError(f"Invalid writer IDs: {pair_id}")
 
@@ -151,14 +152,28 @@ def check_pair_images(project_folder, pairs):
 
 
 # modelin sonucunu kaydetmek icin tek bir csv satiri hazirlar
-def make_prediction_row(run_id, pair, prediction="", response="", result="", duration="", error=""):
+# Web deneylerinde seçilen model, prompt ve prompt sürümü parametre olarak alınır.
+# Terminal deneylerinde mevcut varsayılan model ve prompt kullanılmaya devam eder.
+def make_prediction_row(
+    run_id,
+    pair,
+    prediction="",
+    response="",
+    result="",
+    duration="",
+    error="",
+    *,
+    model_id=MODEL_ID,
+    prompt_name=PROMPT_NAME,
+    prompt_version=PROMPT_VERSION
+):
     return {
         "run_id": run_id,
         "pair_id": pair["pair_id"],
         "pair_type": pair["pair_type"],
-        "model_id": MODEL_ID,
-        "prompt_name": PROMPT_NAME,
-        "prompt_version": PROMPT_VERSION,
+        "model_id": model_id,
+        "prompt_name": prompt_name,
+        "prompt_version": prompt_version,
         "writer_1_id": pair["writer_1_id"],
         "writer_2_id": pair["writer_2_id"],
         "sample_1_id": pair["sample_1_id"],
@@ -175,7 +190,19 @@ def make_prediction_row(run_id, pair, prediction="", response="", result="", dur
 
 
 # deney bittiginde kisa bir ozet csv dosyasi olusturur
-def write_summary(file_path, run_id, rows, selected_count, seed):
+# Deneyde gerçekten kullanılan model ve prompt bilgilerini özet dosyasına yazar.
+# Mevcut CSV ve Excel sütun yapısı değiştirilmez.
+def write_summary(
+    file_path,
+    run_id,
+    rows,
+    selected_count,
+    seed,
+    *,
+    model_id=MODEL_ID,
+    prompt_name=PROMPT_NAME,
+    prompt_version=PROMPT_VERSION
+):
     correct = sum(row["result"] == "correct" for row in rows)
     incorrect = sum(row["result"] == "incorrect" for row in rows)
     unparsed = sum(row["result"] == "unparsed" for row in rows)
@@ -184,11 +211,12 @@ def write_summary(file_path, run_id, rows, selected_count, seed):
 
     # bu oran yalnizca ilk sistem testini anlamak icindir
     parsed_accuracy = round(correct / parsed_count, 4) if parsed_count else ""
+
     metrics = [
         ("run_id", run_id),
-        ("model_id", MODEL_ID),
-        ("prompt_name", PROMPT_NAME),
-        ("prompt_version", PROMPT_VERSION),
+        ("model_id", model_id),
+        ("prompt_name", prompt_name),
+        ("prompt_version", prompt_version),
         ("random_seed", seed),
         ("selected_pairs", selected_count),
         ("completed_pairs", len(rows)),
@@ -237,6 +265,7 @@ def run_experiment(project_folder, genuine_count, impostor_count, seed, dry_run=
     missing_packages = check_python_packages()
     if missing_packages:
         raise RuntimeError("Missing Python packages: " + ", ".join(missing_packages))
+
     model_folder = find_local_model()
     if not check_model_files(model_folder):
         raise RuntimeError("Local Qwen model files are missing or incomplete")
@@ -279,15 +308,25 @@ def run_experiment(project_folder, genuine_count, impostor_count, seed, dry_run=
                     result = "incorrect"
 
                 duration = round(time.perf_counter() - start_time, 3)
+
                 row = make_prediction_row(
-                    run_id, pair, prediction="" if prediction is None else prediction,
-                    response=response, result=result, duration=duration,
+                    run_id,
+                    pair,
+                    prediction="" if prediction is None else prediction,
+                    response=response,
+                    result=result,
+                    duration=duration,
                 )
+
             except Exception as error:
                 # hata alan pairi kaydeder ve diger pairlere devam eder
                 duration = round(time.perf_counter() - start_time, 3)
+
                 row = make_prediction_row(
-                    run_id, pair, result="error", duration=duration,
+                    run_id,
+                    pair,
+                    result="error",
+                    duration=duration,
                     error=f"{type(error).__name__}: {error}",
                 )
 
@@ -298,9 +337,15 @@ def run_experiment(project_folder, genuine_count, impostor_count, seed, dry_run=
 
     # bazi tahminler hatali olsa bile sayilari ozet dosyasina kaydeder
     summary_file = run_folder / "summary.csv"
+
     correct, incorrect, unparsed, errors = write_summary(
-        summary_file, run_id, results, len(selected_pairs), seed
+        summary_file,
+        run_id,
+        results,
+        len(selected_pairs),
+        seed
     )
+
     print("\nZERO-SHOT EXPERIMENT COMPLETED")
     print("Completed pairs:", len(results))
     print("Correct predictions:", correct)
@@ -318,6 +363,7 @@ def main():
     parser.add_argument("--impostor", type=int, default=2, help="Number of impostor pairs")
     parser.add_argument("--seed", type=int, default=RANDOM_SEED, help="Random pair selection seed")
     parser.add_argument("--dry-run", action="store_true", help="Check selected pairs without Qwen")
+
     args = parser.parse_args()
 
     # sifir veya negatif pair sayilariyla deney baslatmiyoruz
@@ -325,7 +371,14 @@ def main():
         parser.error("Select at least one pair and use non-negative pair counts")
 
     try:
-        run_experiment(PROJECT_FOLDER, args.genuine, args.impostor, args.seed, args.dry_run)
+        run_experiment(
+            PROJECT_FOLDER,
+            args.genuine,
+            args.impostor,
+            args.seed,
+            args.dry_run
+        )
+
     except (FileNotFoundError, ValueError, RuntimeError, ImportError, OSError) as error:
         raise SystemExit(f"ERROR: {error}") from error
 

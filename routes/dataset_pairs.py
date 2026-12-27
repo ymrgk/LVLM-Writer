@@ -62,12 +62,7 @@ processing_lock = Lock()
 dataset_pairs_blueprint = Blueprint("dataset_pairs", __name__)
 
 
-# yalnizca giris yapmis arastirmacinin bu sayfalari kullanmasini saglar
-def require_researcher():
-    if not session.get("researcher_authenticated"):
-        abort(403)
-
-
+# Hesap veya şifre gerekmez; form işlemlerinde CSRF kontrolü devam eder.
 # formun bu oturumdan gonderildigini kontrol eder
 def require_form_token():
     # token bulunmuyorsa veya dogru degilse islemi baslatmiyoruz
@@ -195,11 +190,9 @@ def run_scripts(script_paths):
             raise RuntimeError("Processing failed at " + Path(relative_path).name + ". Check the terminal output.")
 
 
-# dataset ve pair bilgilerini gosteren korumali researcher sayfasini acar
+# Dataset ve pair bilgilerini giriş yapmadan gösterir.
 @dataset_pairs_blueprint.get("/researcher/dataset")
 def dataset_page():
-    require_researcher()
-
     # secilen pair setini sadece tanimladigimiz seceneklerden kabul ediyoruz
     selected_set = request.args.get("pair_set", "fixed")
     if selected_set not in PAIR_SETS:
@@ -228,7 +221,6 @@ def dataset_page():
 # var olan yerel Database klasorunu isler ve dataset raporlarini yeniler
 @dataset_pairs_blueprint.post("/researcher/dataset/process")
 def process_dataset():
-    require_researcher()
     require_form_token()
 
     if not (PROJECT_FOLDER / "Database").is_dir():
@@ -257,7 +249,6 @@ def process_dataset():
 # secilen pair setinin mevcut Python dosyalarini calistirir
 @dataset_pairs_blueprint.post("/researcher/pairs/generate")
 def generate_pairs():
-    require_researcher()
     require_form_token()
 
     selected_set = request.form.get("pair_set", "")

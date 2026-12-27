@@ -1,99 +1,427 @@
 {% extends "base.html" %}
 {% block content %}
+
 <section class="page-heading">
-    <div class="eyebrow">RESEARCH AREA · UI-1</div>
+
+    <div class="eyebrow">RESEARCHER</div>
+
     <h1>Dataset &amp; Pair Generation</h1>
-    <p class="lead">Process the existing local handwriting dataset and prepare genuine/impostor verification pairs.</p>
+
+    <p class="lead">
+        Manage handwriting samples and prepare verification pairs.
+    </p>
+
 </section>
 
 {% if error %}
-<div class="error-message" role="alert">{{ error }}</div>
-{% endif %}
-{% if message == "dataset_ready" %}
-<div class="ui-success" role="status">Local dataset processing completed. The CSV summaries were refreshed.</div>
-{% elif message == "pairs_ready" %}
-<div class="ui-success" role="status">Pair generation completed. The selected CSV files were refreshed.</div>
-{% endif %}
 
-<div class="ui-columns">
-    <section class="panel">
-        <div class="panel-icon">01</div>
-        <h2>Dataset Import &amp; Validation</h2>
-        <p>The current version uses the <code>Database/</code> folder already stored on this Mac. No dataset is uploaded through the browser.</p>
-        <form method="post" action="{{ url_for('dataset_pairs.process_dataset') }}" class="research-action-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="primary-button" type="submit">Process Local Dataset</button>
-        </form>
-        <p class="field-help">Runs Dataset Reader, Validator, Task Classifier and Summary. Existing metadata CSVs are replaced; original images are unchanged.</p>
-    </section>
-
-    <section class="panel">
-        <div class="panel-icon">02</div>
-        <h2>Generate Verification Pairs</h2>
-        <form method="post" action="{{ url_for('dataset_pairs.generate_pairs') }}" class="research-action-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label for="pair-set">Pair set</label>
-            <select name="pair_set" id="pair-set" required>
-                {% for key, item in pair_sets.items() %}
-                    <option value="{{ key }}" {% if key == selected_set %}selected{% endif %}>{{ item.name }}</option>
-                {% endfor %}
-            </select>
-            <button class="primary-button" type="submit">Generate Pairs</button>
-        </form>
-        <p class="field-help">Fixed Task 1 uses HW1–HW3; Cross-Condition compares the four conditions. Current generation rules use balanced labels and fixed sampling settings.</p>
-        <p class="field-help">Regeneration replaces the matching pair CSV files. Previously saved experiment folders are not changed.</p>
-    </section>
+<div class="error-message" role="alert">
+    {{ error }}
 </div>
 
-<section class="panel ui-section">
-    <h2>Dataset Summary</h2>
-    {% if overview %}
-        <div class="stat-grid">
-            <div class="stat-card"><span>Documented writers</span><strong>{{ overview.get('documented_writers', '—') }}</strong></div>
-            <div class="stat-card"><span>Writer folders found</span><strong>{{ overview.get('writer_folders_found', '—') }}</strong></div>
-            <div class="stat-card"><span>Included writers</span><strong>{{ overview.get('writers_included', '—') }}</strong></div>
-            <div class="stat-card"><span>Handwriting images</span><strong>{{ overview.get('handwriting_images_classified', '—') }}</strong></div>
-        </div>
-        <p class="field-help">Dataset status: <strong>{{ overview.get('pair_generation_readiness', 'unknown') }}</strong> · Validation warnings: {{ overview.get('validation_warnings', '—') }}</p>
-        {% if tasks %}
-            <div class="table-scroll"><table class="research-table"><thead><tr><th>Task group</th><th>Images</th><th>Writers</th><th>Sessions</th></tr></thead>
-            <tbody>{% for row in tasks %}<tr><td>{{ row.task_group }}</td><td>{{ row.handwriting_images }}</td><td>{{ row.writers }}</td><td>{{ row.sessions }}</td></tr>{% endfor %}</tbody></table></div>
-        {% endif %}
-        {% if warnings %}
-            <details class="ui-details"><summary>Show validation issues summary</summary>
-                <div class="table-scroll"><table class="research-table"><thead><tr><th>Level</th><th>Issue</th><th>Count</th></tr></thead>
-                <tbody>{% for row in warnings %}<tr><td>{{ row.level }}</td><td>{{ row.issue }}</td><td>{{ row.count }}</td></tr>{% endfor %}</tbody></table></div>
-            </details>
-        {% endif %}
-    {% else %}
-        <div class="note">No processed dataset summary found. Select Process Local Dataset to create it.</div>
-    {% endif %}
-</section>
+{% endif %}
+
+
+{% if message == "dataset_ready" %}
+
+<div class="ui-success" role="status">
+    Dataset updated successfully.
+</div>
+
+{% elif message == "pairs_ready" %}
+
+<div class="ui-success" role="status">
+    Verification pairs generated successfully.
+</div>
+
+{% endif %}
+
+
+<div class="ui-columns">
+
+    <section class="panel">
+
+        <div class="panel-icon">01</div>
+
+        <h2>Dataset Processing</h2>
+
+        <p>
+            Validate the handwriting dataset and update
+            the available sample information.
+        </p>
+
+        <form method="post"
+              action="{{ url_for('dataset_pairs.process_dataset') }}"
+              class="research-action-form">
+
+            <input type="hidden"
+                   name="csrf_token"
+                   value="{{ csrf_token() }}">
+
+            <button class="primary-button"
+                    type="submit">
+
+                Process Dataset
+
+            </button>
+
+        </form>
+
+        <p class="field-help">
+            Original handwriting images remain unchanged.
+        </p>
+
+    </section>
+
+
+    <section class="panel">
+
+        <div class="panel-icon">02</div>
+
+        <h2>Generate Verification Pairs</h2>
+
+        <form method="post"
+              action="{{ url_for('dataset_pairs.generate_pairs') }}"
+              class="research-action-form">
+
+            <input type="hidden"
+                   name="csrf_token"
+                   value="{{ csrf_token() }}">
+
+            <label for="pair-set">Pair set</label>
+
+            <select name="pair_set"
+                    id="pair-set"
+                    required>
+
+                {% for key, item in pair_sets.items() %}
+
+                    <option value="{{ key }}"
+                            {% if key == selected_set %}selected{% endif %}>
+
+                        {{ item.name }}
+
+                    </option>
+
+                {% endfor %}
+
+            </select>
+
+            <button class="primary-button"
+                    type="submit">
+
+                Generate Pairs
+
+            </button>
+
+        </form>
+
+        <p class="field-help">
+            Fixed Task 1 uses HW1–HW3.
+            Cross-Condition compares samples across the four conditions.
+        </p>
+
+        <p class="field-help">
+            Regenerating a pair set replaces its pair files.
+            Saved experiments are preserved.
+        </p>
+
+    </section>
+
+</div>
+
 
 <section class="panel ui-section">
-    <div class="ui-section-heading">
-        <div><h2>Verification Pair Preview</h2><p>Only pair metadata is displayed. Images and private file paths are not shown.</p></div>
-        <form method="get" action="{{ url_for('dataset_pairs.dataset_page') }}" class="ui-inline-form">
-            <label for="preview-set">View pair set</label>
-            <select name="pair_set" id="preview-set">
-                {% for key, item in pair_sets.items() %}
-                    <option value="{{ key }}" {% if key == selected_set %}selected{% endif %}>{{ item.name }}</option>
-                {% endfor %}
-            </select>
-            <button class="ui-secondary-button" type="submit">View</button>
-        </form>
-    </div>
-    {% if pairs and pairs.complete %}
-        <div class="stat-grid three-stats">
-            <div class="stat-card"><span>Total pairs</span><strong>{{ pairs.total }}</strong></div>
-            <div class="stat-card"><span>Genuine</span><strong>{{ pairs.genuine }}</strong></div>
-            <div class="stat-card"><span>Impostor</span><strong>{{ pairs.impostor }}</strong></div>
+
+    <h2>Dataset Summary</h2>
+
+    {% if overview %}
+
+        <div class="stat-grid">
+
+            <div class="stat-card">
+
+                <span>Documented writers</span>
+
+                <strong>
+                    {{ overview.get('documented_writers', '—') }}
+                </strong>
+
+            </div>
+
+            <div class="stat-card">
+
+                <span>Writer folders</span>
+
+                <strong>
+                    {{ overview.get('writer_folders_found', '—') }}
+                </strong>
+
+            </div>
+
+            <div class="stat-card">
+
+                <span>Included writers</span>
+
+                <strong>
+                    {{ overview.get('writers_included', '—') }}
+                </strong>
+
+            </div>
+
+            <div class="stat-card">
+
+                <span>Handwriting images</span>
+
+                <strong>
+                    {{ overview.get('handwriting_images_classified', '—') }}
+                </strong>
+
+            </div>
+
         </div>
-        <div class="table-scroll"><table class="research-table"><thead><tr><th>Pair ID</th><th>Group</th><th>Writer 1</th><th>Writer 2</th><th>HW 1</th><th>HW 2</th><th>Label</th></tr></thead>
-        <tbody>{% for row in pairs.preview %}<tr><td>{{ row.pair_id }}</td><td>{{ row.group }}</td><td>{{ row.writer_1_id }}</td><td>{{ row.writer_2_id }}</td><td>HW{{ row.hw_1 }}</td><td>HW{{ row.hw_2 }}</td><td>{{ row.label }}</td></tr>{% endfor %}</tbody></table></div>
-        <p class="field-help">Preview shows up to 10 pairs. The complete set is stored in local CSV files.</p>
+
+
+        <p class="field-help">
+
+            Dataset status:
+
+            <strong>
+                {{ overview.get('pair_generation_readiness', 'unknown') }}
+            </strong>
+
+            · Validation warnings:
+            {{ overview.get('validation_warnings', '—') }}
+
+        </p>
+
+
+        {% if tasks %}
+
+            <div class="table-scroll">
+
+                <table class="research-table">
+
+                    <thead>
+
+                        <tr>
+                            <th>Task group</th>
+                            <th>Images</th>
+                            <th>Writers</th>
+                            <th>Sessions</th>
+                        </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                        {% for row in tasks %}
+
+                        <tr>
+                            <td>{{ row.task_group }}</td>
+                            <td>{{ row.handwriting_images }}</td>
+                            <td>{{ row.writers }}</td>
+                            <td>{{ row.sessions }}</td>
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        {% endif %}
+
+
+        {% if warnings %}
+
+            <details class="ui-details">
+
+                <summary>View validation issues</summary>
+
+                <div class="table-scroll">
+
+                    <table class="research-table">
+
+                        <thead>
+
+                            <tr>
+                                <th>Level</th>
+                                <th>Issue</th>
+                                <th>Count</th>
+                            </tr>
+
+                        </thead>
+
+                        <tbody>
+
+                            {% for row in warnings %}
+
+                            <tr>
+                                <td>{{ row.level }}</td>
+                                <td>{{ row.issue }}</td>
+                                <td>{{ row.count }}</td>
+                            </tr>
+
+                            {% endfor %}
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+            </details>
+
+        {% endif %}
+
     {% else %}
-        <div class="note">The selected pair files are not fully available yet. Generate this pair set first.</div>
+
+        <div class="note">
+            Process the dataset to view its summary.
+        </div>
+
     {% endif %}
+
 </section>
+
+
+<section class="panel ui-section">
+
+    <div class="ui-section-heading">
+
+        <div>
+
+            <h2>Verification Pair Preview</h2>
+
+            <p>
+                Browse pair information for the selected pair set.
+            </p>
+
+        </div>
+
+
+        <form method="get"
+              action="{{ url_for('dataset_pairs.dataset_page') }}"
+              class="ui-inline-form">
+
+            <label for="preview-set">Pair set</label>
+
+            <select name="pair_set"
+                    id="preview-set">
+
+                {% for key, item in pair_sets.items() %}
+
+                    <option value="{{ key }}"
+                            {% if key == selected_set %}selected{% endif %}>
+
+                        {{ item.name }}
+
+                    </option>
+
+                {% endfor %}
+
+            </select>
+
+            <button class="ui-secondary-button"
+                    type="submit">
+
+                View
+
+            </button>
+
+        </form>
+
+    </div>
+
+
+    {% if pairs and pairs.complete %}
+
+        <div class="stat-grid three-stats">
+
+            <div class="stat-card">
+
+                <span>Total pairs</span>
+
+                <strong>{{ pairs.total }}</strong>
+
+            </div>
+
+            <div class="stat-card">
+
+                <span>Genuine</span>
+
+                <strong>{{ pairs.genuine }}</strong>
+
+            </div>
+
+            <div class="stat-card">
+
+                <span>Impostor</span>
+
+                <strong>{{ pairs.impostor }}</strong>
+
+            </div>
+
+        </div>
+
+
+        <div class="table-scroll">
+
+            <table class="research-table">
+
+                <thead>
+
+                    <tr>
+                        <th>Pair ID</th>
+                        <th>Group</th>
+                        <th>Writer 1</th>
+                        <th>Writer 2</th>
+                        <th>HW 1</th>
+                        <th>HW 2</th>
+                        <th>Label</th>
+                    </tr>
+
+                </thead>
+
+                <tbody>
+
+                    {% for row in pairs.preview %}
+
+                    <tr>
+
+                        <td>{{ row.pair_id }}</td>
+                        <td>{{ row.group }}</td>
+                        <td>{{ row.writer_1_id }}</td>
+                        <td>{{ row.writer_2_id }}</td>
+                        <td>HW{{ row.hw_1 }}</td>
+                        <td>HW{{ row.hw_2 }}</td>
+                        <td>{{ row.label }}</td>
+
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        <p class="field-help">
+            Showing up to 10 pairs.
+        </p>
+
+    {% else %}
+
+        <div class="note">
+            No pairs available. Generate the selected pair set first.
+        </div>
+
+    {% endif %}
+
+</section>
+
 {% endblock %}

@@ -1,9 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
+
 <section class="page-heading">
-    <div class="eyebrow">RESEARCH AREA · SRS UI-2</div>
-    <h1>Experiment Configuration &amp; Run</h1>
-    <p class="lead">Select a model, prompting strategy, and verification pair set to run a writer verification experiment.</p>
+    <div class="eyebrow">RESEARCHER</div>
+    <h1>Run Experiment</h1>
+    <p class="lead">
+        Configure and run a handwriting verification experiment.
+    </p>
 </section>
 
 {% if error %}
@@ -11,13 +14,21 @@
 {% endif %}
 
 <div class="ui-columns">
+
     <section class="panel">
+
         <div class="panel-icon">01</div>
         <h2>Experiment Settings</h2>
-        <form method="post" action="{{ url_for('experiment.start_experiment') }}" class="research-action-form experiment-form" id="experiment-form">
+
+        <form method="post"
+              action="{{ url_for('experiment.start_experiment') }}"
+              class="research-action-form experiment-form"
+              id="experiment-form">
+
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-            <label for="model">LVLM model</label>
+            <label for="model">Model</label>
+
             <select id="model" name="model" required>
                 {% for key, label in model_options.items() %}
                 <option value="{{ key }}">{{ label }}</option>
@@ -25,124 +36,637 @@
             </select>
 
             <label for="prompt">Prompting strategy</label>
+
             <select id="prompt" name="prompt" required>
                 {% for key, label in prompt_options.items() %}
                 <option value="{{ key }}">{{ label }}</option>
                 {% endfor %}
             </select>
-            <p class="field-help">Only Qwen and Zero-shot are implemented at this stage.</p>
 
             <label for="input-format">Input format</label>
+
             <select id="input-format" name="input_format" required>
-                <option value="two_images">Two separate handwriting images</option>
+                <option value="two_images">
+                    Two handwriting images
+                </option>
             </select>
 
-            <label for="pair-set">Verification pair set</label>
-            <select id="pair-set" name="pair_set" required>
-                {% for key, label in pair_sets.items() %}
-                <option value="{{ key }}">{{ label }}</option>
-                {% endfor %}
+            <!-- Her deney için yeni seçim veya önceden kaydedilmiş çift grubu seçilebilir. -->
+            <label for="selection-mode">Pair Selection Mode</label>
+
+            <select id="selection-mode" name="selection_mode" required>
+                <option value="new">Create New Pair Set</option>
+                <option value="saved">Use Saved Pair Set</option>
             </select>
 
-            <div class="experiment-count-grid">
-                <div>
-                    <label for="genuine-count">Genuine pairs</label>
-                    <input id="genuine-count" name="genuine_count" type="number" min="0" max="9999" step="1" value="2" required>
+            <!-- Yeni rastgele seçim yapılacaksa çift türü ve sayıları gösterilir. -->
+            <div id="new-pair-controls">
+
+                <label for="pair-set">Verification pair set</label>
+
+                <select id="pair-set" name="pair_set" required>
+                    {% for key, label in pair_sets.items() %}
+                    <option value="{{ key }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+
+                <div class="experiment-count-grid">
+
+                    <div>
+
+                        <label for="genuine-count">Genuine pairs</label>
+
+                        <input id="genuine-count"
+                               name="genuine_count"
+                               type="number"
+                               min="0"
+                               max="9999"
+                               step="1"
+                               value="2"
+                               required>
+
+                    </div>
+
+                    <div>
+
+                        <label for="impostor-count">Impostor pairs</label>
+
+                        <input id="impostor-count"
+                               name="impostor_count"
+                               type="number"
+                               min="0"
+                               max="9999"
+                               step="1"
+                               value="2"
+                               required>
+
+                    </div>
+
                 </div>
-                <div>
-                    <label for="impostor-count">Impostor pairs</label>
-                    <input id="impostor-count" name="impostor_count" type="number" min="0" max="9999" step="1" value="2" required>
-                </div>
+
+                <p class="field-help">
+                    Pairs are selected randomly and saved for future experiments.
+                    Counts must not exceed the available pairs.
+                </p>
+
             </div>
-            <p class="field-help">Random seed: {{ random_seed }}. Pair counts must not exceed the selected set's available pairs.</p>
 
-            <button type="submit" class="primary-button" id="start-experiment">Start Experiment</button>
+            <!-- Kayıtlı setler arama ile filtrelenir. Eski tamamlanmış deneyler ayrı gösterilir. -->
+            <div id="saved-pair-controls" hidden>
+
+                <label for="pair-search">Search pair sets</label>
+
+                <input id="pair-search"
+                       type="search"
+                       placeholder="Search by ID, type or pair count">
+
+                <label for="saved-pair-set">Saved Pair Set</label>
+
+                <select id="saved-pair-set"
+                        name="saved_pair_set"
+                        disabled>
+
+                    <option value="">Select a pair set</option>
+
+                    <optgroup label="Saved pair sets">
+
+                        {% for item in saved_sets %}
+
+                        <option value="{{ item.pair_set_id }}">
+                            {{ item.pair_set_id }} ·
+                            {{ pair_sets[item.pair_set] }} ·
+                            {{ item.genuine_count }} genuine +
+                            {{ item.impostor_count }} impostor ·
+                            seed {{ item.random_seed }}
+                        </option>
+
+                        {% endfor %}
+
+                    </optgroup>
+
+                    <optgroup label="Previous experiments">
+
+                        {% for item in legacy_sets %}
+
+                        <option value="{{ item.pair_set_id }}">
+                            {{ item.created_at }} ·
+                            {{ pair_sets[item.pair_set] }} ·
+                            {{ item.genuine_count }} genuine +
+                            {{ item.impostor_count }} impostor ·
+                            seed {{ item.random_seed }}
+                        </option>
+
+                        {% endfor %}
+
+                    </optgroup>
+
+                </select>
+
+                <p class="field-help" id="saved-pair-info">
+                    Reuse the same pairs for a consistent comparison.
+                </p>
+
+            </div>
+
+            <button type="submit"
+                    class="primary-button"
+                    id="start-experiment">
+                Start Experiment
+            </button>
+
         </form>
+
     </section>
 
     <section class="panel">
+
         <div class="panel-icon">02</div>
         <h2>Experiment Progress</h2>
+
         {% if status and run_id %}
-            <p class="field-help">Run ID: <code id="run-id">{{ run_id }}</code></p>
-            <div class="experiment-progress-area" id="experiment-progress"
-                 data-status-url="{{ url_for('experiment.experiment_status', run_id=run_id) }}">
+
+            <p class="field-help">
+                Run ID: <code id="run-id">{{ run_id }}</code>
+            </p>
+
+            <p class="field-help">
+                Model: {{ status.model }}
+            </p>
+
+            <p class="field-help">
+                Prompting strategy: {{ status.prompt }}
+            </p>
+
+            <!-- Deneyde kullanılan çift grubunun kimliği ve seed bilgisi gösterilir. -->
+            <p class="field-help">
+                Pair Set ID: {{ status.pair_set_id or 'Not recorded' }}
+            </p>
+
+            <p class="field-help">
+                Random seed: {{ status.random_seed if status.random_seed is defined else random_seed }}
+            </p>
+
+            <!-- Deneyin başlangıç durumunu JavaScript'in okuyabilmesi için HTML üzerinde tutuyoruz. -->
+            <div class="experiment-progress-area"
+                 id="experiment-progress"
+                 data-status-url="{{ url_for('experiment.experiment_status', run_id=run_id) }}"
+                 data-initial-state="{{ status.state }}">
+
                 <div class="experiment-progress-header">
-                    <strong id="run-state">{{ status.state.replace('_', ' ')|title }}</strong>
-                    <span id="run-count">{{ status.completed_pairs }} / {{ status.total_pairs }}</span>
+
+                    <strong id="run-state">
+                        {{ status.state.replace('_', ' ')|title }}
+                    </strong>
+
+                    <span id="run-count">
+                        {{ status.completed_pairs }} / {{ status.total_pairs }}
+                    </span>
+
                 </div>
-                <progress id="pair-progress" max="{{ status.total_pairs }}" value="{{ status.completed_pairs }}"></progress>
-                <p id="run-message" class="field-help" role="status">{{ status.message }}</p>
+
+                <progress id="pair-progress"
+                          max="{{ status.total_pairs }}"
+                          value="{{ status.completed_pairs }}">
+                </progress>
+
+                <p id="run-message"
+                   class="field-help"
+                   role="status">
+                    {{ status.message }}
+                </p>
+
                 <div class="experiment-run-stats">
-                    <span>Correct: <strong id="stat-correct">{{ status.correct_predictions }}</strong></span>
-                    <span>Incorrect: <strong id="stat-incorrect">{{ status.incorrect_predictions }}</strong></span>
-                    <span>Unparsed: <strong id="stat-unparsed">{{ status.unparsed_predictions }}</strong></span>
-                    <span>Errors: <strong id="stat-errors">{{ status.errors }}</strong></span>
+
+                    <span>
+                        Correct:
+                        <strong id="stat-correct">
+                            {{ status.correct_predictions }}
+                        </strong>
+                    </span>
+
+                    <span>
+                        Incorrect:
+                        <strong id="stat-incorrect">
+                            {{ status.incorrect_predictions }}
+                        </strong>
+                    </span>
+
+                    <span>
+                        Unparsed:
+                        <strong id="stat-unparsed">
+                            {{ status.unparsed_predictions }}
+                        </strong>
+                    </span>
+
+                    <span>
+                        Errors:
+                        <strong id="stat-errors">
+                            {{ status.errors }}
+                        </strong>
+                    </span>
+
                 </div>
+
             </div>
-            <form method="post" action="{{ url_for('experiment.cancel_experiment') }}" id="cancel-form" class="research-action-form">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="run_id" value="{{ run_id }}">
-                <button type="submit" class="ui-secondary-button" id="cancel-button"
-                        {% if status.state in ['completed','cancelled','failed','interrupted'] %}disabled{% endif %}>
+
+            <form method="post"
+                  action="{{ url_for('experiment.cancel_experiment') }}"
+                  id="cancel-form"
+                  class="research-action-form">
+
+                <input type="hidden"
+                       name="csrf_token"
+                       value="{{ csrf_token() }}">
+
+                <input type="hidden"
+                       name="run_id"
+                       value="{{ run_id }}">
+
+                <button type="submit"
+                        class="ui-secondary-button"
+                        id="cancel-button"
+                        {% if status.state in ['completed','cancelled','failed','interrupted','cancel_requested'] %}disabled{% endif %}>
                     Cancel Experiment
                 </button>
+
             </form>
-            <p class="field-help">Cancellation takes effect after the current pair finishes. Completed predictions are saved.</p>
+
+            <p class="field-help">
+                Cancelling stops the experiment after the current pair.
+                Completed results are kept.
+            </p>
+
+            <!-- Mevcut deneyin raporlarına doğrudan erişim sağlar. -->
+            <div style="margin-top:24px;
+                        padding-top:20px;
+                        border-top:1px solid #e5e7eb;">
+
+                <h3>Experiment Reports</h3>
+
+                <!-- Mevcut rapor oluşturma fonksiyonunu kullanır.
+                     Deney bitmeden rapor oluşturulmasını engeller. -->
+                <form method="post"
+                      action="{{ url_for('results.create_reports', run_id=run_id) }}"
+                      id="generate-report-form"
+                      class="research-action-form">
+
+                    <input type="hidden"
+                           name="csrf_token"
+                           value="{{ csrf_token() }}">
+
+                    <button type="submit"
+                            class="primary-button"
+                            id="generate-report-button"
+                            {% if status.state not in ['completed','cancelled'] %}disabled{% endif %}>
+
+                        Generate Reports
+
+                    </button>
+
+                </form>
+
+                <!-- Sonuç sayfasını mevcut deney seçili olacak şekilde açar. -->
+                <p style="margin-top:12px;">
+
+                    <a class="ui-secondary-button"
+                       href="{{ url_for('results.results_page', first=run_id) }}">
+
+                        Open Results &amp; Reports →
+
+                    </a>
+
+                </p>
+
+                <p class="field-help"
+                   id="report-help">
+
+                    {% if status.state in ['completed','cancelled'] %}
+
+                        Ready to export.
+
+                    {% elif status.state in ['failed','interrupted'] %}
+
+                        Reports are unavailable for this run.
+
+                    {% else %}
+
+                        Reports will be available when the run finishes.
+
+                    {% endif %}
+
+                </p>
+
+            </div>
+
         {% else %}
-            <p>No experiment has been started from this page yet.</p>
-            <div class="note">Select the settings and start a small experiment to test the web workflow.</div>
+
+            <div class="note">
+                Your experiment progress will appear here.
+            </div>
+
+            <!-- Yeni deney başlatılmadan da eski sonuçlara ulaşılabilir. -->
+            <p style="margin-top:20px;">
+
+                <a class="ui-secondary-button"
+                   href="{{ url_for('results.results_page') }}">
+
+                    Open Results &amp; Reports →
+
+                </a>
+
+            </p>
+
         {% endif %}
+
     </section>
+
 </div>
 
 <section class="panel ui-section">
-    <h2>Experiment Data</h2>
-    <p>Experiments use existing local pair CSV files. The selected images are read from the original Database folder without modifying them.</p>
-    <p class="field-help">Each experiment creates a separate folder under <code>outputs/experiments/</code>. Predictions are saved during the run; the summary and performance metrics are generated at the end. Model accuracy is not evaluated from a single pair.</p>
-    <p><a class="text-link" href="{{ url_for('results.results_page') }}">View saved results and reports →</a></p>
+
+    <h2>Experiment History</h2>
+
+    <p>
+        Review previous experiments, compare results, and export reports.
+    </p>
+
+    <p>
+        <a class="text-link"
+           href="{{ url_for('results.results_page') }}">
+            View Experiment History →
+        </a>
+    </p>
+
 </section>
 
-{% if status and run_id %}
 <script>
 (function () {
-    const panel = document.getElementById("experiment-progress");
-    const endpoint = panel.dataset.statusUrl;
-    const finalStates = new Set(["completed", "cancelled", "failed", "interrupted"]);
-    const cancelButton = document.getElementById("cancel-button");
 
-    function updateStatus(data) {
-        document.getElementById("run-state").textContent = data.state.replaceAll("_", " ");
-        document.getElementById("run-count").textContent = data.completed_pairs + " / " + data.total_pairs;
-        document.getElementById("pair-progress").value = data.completed_pairs;
-        document.getElementById("run-message").textContent = data.message;
-        document.getElementById("stat-correct").textContent = data.correct_predictions;
-        document.getElementById("stat-incorrect").textContent = data.incorrect_predictions;
-        document.getElementById("stat-unparsed").textContent = data.unparsed_predictions;
-        document.getElementById("stat-errors").textContent = data.errors;
-        cancelButton.disabled = finalStates.has(data.state) || data.state === "cancel_requested";
-        return finalStates.has(data.state);
+    const mode = document.getElementById("selection-mode");
+
+    const newControls =
+        document.getElementById("new-pair-controls");
+
+    const savedControls =
+        document.getElementById("saved-pair-controls");
+
+    const savedSelect =
+        document.getElementById("saved-pair-set");
+
+    const search =
+        document.getElementById("pair-search");
+
+    const info =
+        document.getElementById("saved-pair-info");
+
+    const newInputs =
+        newControls.querySelectorAll("input, select");
+
+
+    // Gizli alanları devre dışı bırakarak yanlış seçimlerin formdan gönderilmesini önler.
+    function updateMode() {
+
+        const reuse = mode.value === "saved";
+
+        newControls.hidden = reuse;
+        savedControls.hidden = !reuse;
+
+        newInputs.forEach(input => {
+            input.disabled = reuse;
+        });
+
+        savedSelect.disabled = !reuse;
+        savedSelect.required = reuse;
+        search.disabled = !reuse;
+
     }
 
-    async function pollStatus() {
-        try {
-            const response = await fetch(endpoint, {cache: "no-store"});
-            if (!response.ok) {
-                document.getElementById("run-message").textContent = "Could not read progress. Refresh the page after signing in.";
-                return;
+
+    // Arama, kayıtlı çift gruplarının kimliği ve özet bilgileri üzerinden yapılır.
+    search.addEventListener("input", function () {
+
+        const query = search.value.trim().toLowerCase();
+
+        Array.from(savedSelect.options).forEach(option => {
+
+            if (option.value) {
+
+                const match = option.textContent
+                    .toLowerCase()
+                    .includes(query);
+
+                option.hidden = !match;
+                option.disabled = !match;
+
             }
+
+        });
+
+        if (savedSelect.selectedOptions[0]?.disabled) {
+            savedSelect.value = "";
+        }
+
+        updateInfo();
+
+    });
+
+
+    // Seçilen çift grubunun bilgilerini formun altında gösterir.
+    function updateInfo() {
+
+        const option = savedSelect.selectedOptions[0];
+
+        info.textContent = option && option.value
+            ? "The original pairs and order will be reused."
+            : "Reuse the same pairs for a consistent comparison.";
+
+    }
+
+
+    mode.addEventListener("change", updateMode);
+
+    savedSelect.addEventListener("change", updateInfo);
+
+    updateMode();
+    updateInfo();
+
+})();
+</script>
+
+
+{% if status and run_id %}
+
+<script>
+(function () {
+
+    const panel = document.getElementById("experiment-progress");
+
+    const endpoint = panel.dataset.statusUrl;
+
+    const finalStates = new Set([
+        "completed",
+        "cancelled",
+        "failed",
+        "interrupted"
+    ]);
+
+    const cancelButton =
+        document.getElementById("cancel-button");
+
+    // Rapor oluşturma düğmesini ve açıklama alanını alır.
+    const reportButton =
+        document.getElementById("generate-report-button");
+
+    const reportHelp =
+        document.getElementById("report-help");
+
+    const reportForm =
+        document.getElementById("generate-report-form");
+
+    // Rapor yalnızca tamamlanan veya iptal edilerek sonuçları kaydedilen deneylerden oluşturulur.
+    const reportReadyStates = new Set([
+        "completed",
+        "cancelled"
+    ]);
+
+    let generatingReport = false;
+
+
+    // Başlangıç durumunu doğrudan HTML üzerinden okuyoruz.
+    const initialState = panel.dataset.initialState;
+
+
+    // Deney tamamlandığında sayfayı yenilemeden rapor düğmesini etkinleştirir.
+    function updateReportControls(state) {
+
+        const ready = reportReadyStates.has(state);
+
+        reportButton.disabled = !ready || generatingReport;
+
+        if (generatingReport) {
+
+            reportHelp.textContent =
+                "Generating reports...";
+
+        } else if (ready) {
+
+            reportHelp.textContent =
+                "Ready to export.";
+
+        } else if (finalStates.has(state)) {
+
+            reportHelp.textContent =
+                "Reports are unavailable for this run.";
+
+        } else {
+
+            reportHelp.textContent =
+                "Reports will be available when the run finishes.";
+
+        }
+
+    }
+
+
+    // Aynı raporun yanlışlıkla birden fazla kez oluşturulmasını önler.
+    reportForm.addEventListener("submit", function () {
+
+        generatingReport = true;
+
+        reportButton.disabled = true;
+
+        reportButton.textContent =
+            "Generating Reports...";
+
+        reportHelp.textContent =
+            "Generating reports...";
+
+    });
+
+
+    function updateStatus(data) {
+
+        document.getElementById("run-state").textContent =
+            data.state.replaceAll("_", " ");
+
+        document.getElementById("run-count").textContent =
+            data.completed_pairs + " / " + data.total_pairs;
+
+        document.getElementById("pair-progress").value =
+            data.completed_pairs;
+
+        document.getElementById("run-message").textContent =
+            data.message;
+
+        document.getElementById("stat-correct").textContent =
+            data.correct_predictions;
+
+        document.getElementById("stat-incorrect").textContent =
+            data.incorrect_predictions;
+
+        document.getElementById("stat-unparsed").textContent =
+            data.unparsed_predictions;
+
+        document.getElementById("stat-errors").textContent =
+            data.errors;
+
+        cancelButton.disabled =
+            finalStates.has(data.state) ||
+            data.state === "cancel_requested";
+
+        // Deney durumu değiştikçe rapor düğmesini günceller.
+        updateReportControls(data.state);
+
+        return finalStates.has(data.state);
+
+    }
+
+
+    async function pollStatus() {
+
+        try {
+
+            const response = await fetch(endpoint, {
+                cache: "no-store"
+            });
+
+            if (!response.ok) {
+
+                // Giriş zorunluluğu kaldırıldığı için yalnızca sayfanın yenilenmesini istiyoruz.
+                document.getElementById("run-message").textContent =
+                    "Unable to update progress. Please refresh the page.";
+
+                return;
+
+            }
+
             const data = await response.json();
+
             if (!updateStatus(data)) {
                 window.setTimeout(pollStatus, 2000);
             }
+
         } catch (error) {
-            document.getElementById("run-message").textContent = "Progress connection was lost. Refresh the page to check the run.";
+
+            document.getElementById("run-message").textContent =
+                "Connection lost. Please refresh the page.";
+
         }
+
     }
-    if (!finalStates.has({{ status.state|tojson }})) {
+
+
+    // Sayfa ilk açıldığında rapor düğmesinin durumunu belirler.
+    updateReportControls(initialState);
+
+
+    // Deney henüz sonlanmadıysa ilerleme bilgisini düzenli olarak kontrol ediyoruz.
+    if (!finalStates.has(initialState)) {
         window.setTimeout(pollStatus, 1500);
     }
+
 })();
 </script>
+
 {% endif %}
 {% endblock %}

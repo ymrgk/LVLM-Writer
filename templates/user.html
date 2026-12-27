@@ -1,57 +1,343 @@
 {% extends "base.html" %}
 {% block content %}
+
 <section class="page-heading">
-    <div class="eyebrow">USER AREA</div>
+
+    <div class="eyebrow">
+        USER PORTAL
+    </div>
+
     <h1>Writer Verification</h1>
-    <p class="lead">Upload two handwriting images to compare their writing styles using the local Qwen vision-language model.</p>
+
+    <p class="lead">
+        Compare two handwriting samples to determine
+        whether they belong to the same writer.
+    </p>
+
 </section>
 
+
 <div class="panel upload-panel">
+
     <h2>Compare Handwriting</h2>
-    <p>Select two JPG or PNG images. Both images are processed locally for Zero-shot Writer Verification.</p>
+
+    <p>
+        Choose a model and upload two handwriting images.
+    </p>
+
 
     {% if error %}
-    <div class="error-message" role="alert">{{ error }}</div>
+
+    <div class="error-message"
+         role="alert">
+
+        {{ error }}
+
+    </div>
+
     {% endif %}
+
 
     {% if decision %}
-    <div class="result-message" role="status">
-        <div class="result-label">Verification Result</div>
-        <div class="result-value">{{ decision }}</div>
-        {% if prediction is not none %}
-        <p>Model prediction: {{ prediction }} ({{ "SAME" if prediction == 1 else "DIFFERENT" }})</p>
+
+    <div class="result-message"
+         role="status">
+
+        <div class="result-label">
+
+            Verification Result
+
+        </div>
+
+        <div class="result-value">
+
+            {{ decision }}
+
+        </div>
+
+        <!-- Tahminde kullanılan gerçek modelin adı gösterilir. -->
+        <p>
+
+            Model: {{ result_model }}
+
+        </p>
+
+        {% if prediction == 1 %}
+
+        <p>
+
+            The model predicts that both samples
+            were written by the same person.
+
+        </p>
+
+        {% elif prediction == 0 %}
+
+        <p>
+
+            The model predicts that the samples
+            were written by different people.
+
+        </p>
+
         {% else %}
-        <p>The model response could not be interpreted as SAME or DIFFERENT.</p>
+
+        <p>
+
+            The model could not make a valid decision.
+
+        </p>
+
         {% endif %}
+
     </div>
+
     {% endif %}
 
-    <form method="post" action="{{ url_for('user_portal') }}" enctype="multipart/form-data" id="verify-form">
-        <div class="upload-grid">
-            <div class="upload-field">
-                <label for="image_1">Image 1</label>
-                <input id="image_1" name="image_1" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" required>
-                <span class="input-note">First handwriting sample</span>
-            </div>
-            <div class="upload-field">
-                <label for="image_2">Image 2</label>
-                <input id="image_2" name="image_2" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" required>
-                <span class="input-note">Second handwriting sample</span>
-            </div>
+
+    <form method="post"
+          action="{{ url_for('user_portal') }}"
+          enctype="multipart/form-data"
+          id="verify-form">
+
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ csrf_token() }}">
+
+
+        <!-- Researcher Portal ile aynı model listesi kullanılır. -->
+        <!-- Model isimleri Python modülünden otomatik olarak alınır. -->
+        <div style="margin-bottom:24px;">
+
+            <label for="model">
+
+                Model
+
+            </label>
+
+            <select id="model"
+                    name="model"
+                    required
+                    style="display:block;width:100%;margin-top:8px;">
+
+                {% for key, label in model_options.items() %}
+
+                <option value="{{ key }}"
+                        {% if key == selected_model %}selected{% endif %}>
+
+                    {{ label }}
+
+                </option>
+
+                {% endfor %}
+
+            </select>
+
         </div>
-        <button type="submit" class="primary-button" id="verify-button">Compare Images</button>
+
+
+        <div class="upload-grid">
+
+            <div class="upload-field">
+
+                <label for="image_1">
+
+                    Image 1
+
+                </label>
+
+                <input id="image_1"
+                       name="image_1"
+                       type="file"
+                       accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                       required>
+
+                <!-- İlk görüntü seçildiğinde tarayıcıda önizlenir. -->
+                <!-- Görüntü seçilmeden bu alan gizli kalır. -->
+                <img id="preview_1"
+                     hidden
+                     alt="Handwriting sample 1 preview"
+                     style="max-width:100%;
+                            max-height:280px;
+                            object-fit:contain;
+                            margin-top:12px;">
+
+                <span class="input-note">
+
+                    First handwriting sample
+
+                </span>
+
+            </div>
+
+
+            <div class="upload-field">
+
+                <label for="image_2">
+
+                    Image 2
+
+                </label>
+
+                <input id="image_2"
+                       name="image_2"
+                       type="file"
+                       accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                       required>
+
+                <!-- İkinci görüntü seçildiğinde tarayıcıda önizlenir. -->
+                <!-- Görüntünün en-boy oranı korunur. -->
+                <img id="preview_2"
+                     hidden
+                     alt="Handwriting sample 2 preview"
+                     style="max-width:100%;
+                            max-height:280px;
+                            object-fit:contain;
+                            margin-top:12px;">
+
+                <span class="input-note">
+
+                    Second handwriting sample
+
+                </span>
+
+            </div>
+
+        </div>
+
+
+        <button type="submit"
+                class="primary-button"
+                id="verify-button">
+
+            Compare Images
+
+        </button>
+
     </form>
 
-    <div class="note">Local processing only. Uploaded images are held in a temporary folder during comparison and deleted after the request. No user uploads are added to the research dataset or saved in experiment reports. Maximum combined upload size: 16 MB.</div>
-    <p class="input-note">This is a research prototype. The result is a model prediction, not proof of authorship.</p>
+
+    <p class="field-help">
+
+        JPG or PNG · Maximum total upload size: 16 MB
+
+    </p>
+
+
+    <div class="note">
+
+        Your images are processed locally and are not saved
+        after verification.
+
+    </div>
+
+
+    <p class="input-note">
+
+        Verification results are model predictions,
+        not definitive proof of authorship.
+
+    </p>
+
 </div>
 
+
 <script>
+
+    // Önizleme için yerel dosyadan geçici tarayıcı adresi oluşturur.
+    // Görüntü karşılaştırma düğmesine basılana kadar
+    // sunucuya gönderilmez.
+    for (const n of [1, 2]) {
+
+        const input = document.getElementById(
+            "image_" + n
+        );
+
+        const preview = document.getElementById(
+            "preview_" + n
+        );
+
+        let objectUrl = null;
+
+
+        // Kullanıcı yeni bir görüntü seçtiğinde önizlemeyi günceller.
+        input.addEventListener("change", function () {
+
+            // Eski geçici adresi temizleyerek
+            // gereksiz bellek kullanımını engeller.
+            if (objectUrl) {
+
+                URL.revokeObjectURL(objectUrl);
+
+            }
+
+            objectUrl = null;
+
+            preview.removeAttribute("src");
+
+            preview.hidden = true;
+
+            const file = input.files[0];
+
+
+            // Görüntü seçilmediyse önizleme gösterilmez.
+            if (!file) {
+
+                return;
+
+            }
+
+
+            // Görüntüye yalnızca mevcut tarayıcıda
+            // kullanılabilecek geçici bir adres verir.
+            objectUrl = URL.createObjectURL(file);
+
+            preview.src = objectUrl;
+
+            preview.hidden = false;
+
+        });
+
+
+        // Görüntü tarayıcı tarafından okunamazsa
+        // bozuk görüntü önizlemesini gizler.
+        preview.addEventListener("error", function () {
+
+            preview.hidden = true;
+
+        });
+
+
+        // Sayfadan ayrılırken geçici görüntü adresini temizler.
+        window.addEventListener("pagehide", function () {
+
+            if (objectUrl) {
+
+                URL.revokeObjectURL(objectUrl);
+
+            }
+
+        });
+
+    }
+
+
     // form gonderildiginde yanlislikla ikinci kez istek gonderilmesini engeller
-    document.getElementById("verify-form").addEventListener("submit", function () {
-        const button = document.getElementById("verify-button");
-        button.disabled = true;
-        button.textContent = "Comparing images...";
-    });
+    document.getElementById("verify-form").addEventListener(
+        "submit",
+        function () {
+
+            const button = document.getElementById(
+                "verify-button"
+            );
+
+            button.disabled = true;
+
+            button.textContent = "Comparing images...";
+
+        }
+    );
+
 </script>
+
 {% endblock %}

@@ -1,28 +1,74 @@
 {% extends "base.html" %}
 {% block content %}
+
 <section class="page-heading">
-    <div class="eyebrow">RESEARCH AREA</div>
+
+    <div class="eyebrow">RESEARCHER</div>
+
     <h1>Researcher Portal</h1>
-    <p class="lead">Access the research tools defined for LVLM-Writer.</p>
+
+    <p class="lead">
+        Prepare your dataset, run experiments, and explore results.
+    </p>
+
 </section>
+
 <div class="card-grid">
+
     <section class="panel">
+
         <div class="panel-icon">01</div>
+
         <h2>Dataset &amp; Pair Generation</h2>
-        <p>Process the local handwriting dataset, generate verification pairs, and preview genuine and impostor pairs.</p>
-        <a class="text-link" href="{{ url_for('dataset_pairs.dataset_page') }}">Open Dataset &amp; Pair Generation →</a>
+
+        <p>
+            Prepare handwriting samples and generate
+            verification pairs.
+        </p>
+
+        <a class="text-link"
+           href="{{ url_for('dataset_pairs.dataset_page') }}">
+            Manage Dataset →
+        </a>
+
     </section>
+
     <section class="panel">
+
         <div class="panel-icon">02</div>
-        <h2>Experiment Configuration</h2>
-        <p>Select Qwen and Zero-shot, choose a verification pair set, and run or cancel experiments.</p>
-        <a class="text-link" href="{{ url_for('experiment.experiment_page') }}">Open Experiment Configuration →</a>
+
+        <h2>Run Experiment</h2>
+
+        <p>
+            Choose a model, prompting strategy,
+            and verification pair set.
+        </p>
+
+        <a class="text-link"
+           href="{{ url_for('experiment.experiment_page') }}">
+            Configure Experiment →
+        </a>
+
     </section>
+
     <section class="panel">
+
         <div class="panel-icon">03</div>
-        <h2>Results Comparison &amp; Reports</h2>
-        <p>Review saved experiments, compare performance metrics, and download Excel or HTML reports.</p>
-        <a class="text-link" href="{{ url_for('results.results_page') }}">Open Results &amp; Reports →</a>
+
+        <h2>Results &amp; Reports</h2>
+
+        <p>
+            Compare experiments and export
+            Excel or HTML reports.
+        </p>
+
+        <a class="text-link"
+           href="{{ url_for('results.results_page') }}">
+            Open Results &amp; Reports →
+        </a>
+
     </section>
+
 </div>
+
 {% endblock %}
