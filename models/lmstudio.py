@@ -4,28 +4,16 @@ import base64
 import http.client
 import json
 import os
+import time
 
 from io import BytesIO
-from PIL import Image, ImageOps
+from models.image_processing import prepare_image, ORIGINAL_INPUT, INPUT_FORMATS
 
 from models.qwen import MODEL_ID
 
-from prompting.zero_shot import (
-    get_zero_shot_prompt,
-    parse_zero_shot_response,
-    PROMPT_VERSION
-)
-
-from prompting.cot import (
-    COT_PROMPT,
-    COT_PROMPT_VERSION,
-    parse_cot_response
-)
-
-from prompting.detailed_cot import (
-    DETAILED_COT_PROMPT,
-    DETAILED_COT_PROMPT_VERSION,
-    parse_detailed_cot_response
+from prompting.registry import (
+    PROMPTS, LEGACY_IDS, FAST_PROMPT_IDS, get_prompt, get_prompt_options,
+    prompt_metadata, resolve_prompt_id,
 )
 
 
@@ -50,79 +38,33 @@ MODEL_IDS = {
 # Araştırmacının arayüzden seçebileceği prompting stratejileri.
 # Yağmur'un standart zero-shot promptu korunur.
 # İki farklı CoT stratejisi eklenir.
-PROMPT_OPTIONS = {
-    "zero_shot": "Standard Zero-shot",
-    "zero_shot_cot": "Zero-shot CoT",
-    "zero_shot_detailed_cot": "Detailed Zero-shot CoT",
-}
+PROMPT_OPTIONS = get_prompt_options()
 
 
-# Seçilen prompting stratejisinin prompt metnini,
-# cevap ayrıştırıcısını, sürümünü ve token sınırını belirler.
+# Existing callers keep receiving: text, parser, version, max_tokens.
 def get_prompt_settings(prompt_choice):
-
-    strategies = {
-        "zero_shot": (
-            get_zero_shot_prompt(),
-            parse_zero_shot_response,
-            PROMPT_VERSION,
-            32
-        ),
-
-        "zero_shot_cot": (
-            COT_PROMPT,
-            parse_cot_response,
-            COT_PROMPT_VERSION,
-            2048
-        ),
-
-        "zero_shot_detailed_cot": (
-            DETAILED_COT_PROMPT,
-            parse_detailed_cot_response,
-            DETAILED_COT_PROMPT_VERSION,
-            2048
-        ),
-    }
-
-    # Tanımlanmamış bir prompting stratejisi kullanılmasını engeller.
-    if prompt_choice not in strategies:
-        raise ValueError("Unsupported prompting strategy")
-
-    return strategies[prompt_choice]
+    spec = get_prompt(prompt_choice)
+    return (
+        spec["text"], spec["parser"], spec["version"], spec["max_tokens"]
+    )
 
 
-# Deney sonuçlarında kullanılan gerçek modelin,
-# prompting stratejisinin ve prompt sürümünün kaydedilmesini sağlar.
 def model_metadata(model_choice, prompt_choice):
-
     if model_choice not in MODEL_IDS:
         raise ValueError("Invalid model")
-
-    _, _, version, _ = get_prompt_settings(prompt_choice)
-
     return {
         "model_id": MODEL_IDS[model_choice],
-        "prompt_name": prompt_choice,
-        "prompt_version": version,
+        **prompt_metadata(prompt_choice),
     }
 
 
 # Görüntüyü LM Studio API üzerinden gönderilebilecek
 # formata dönüştürür.
-def image_payload(path):
+def image_payload(path, input_format=ORIGINAL_INPUT):
 
-    with Image.open(path) as source:
-
-        # Görüntünün EXIF yön bilgisini düzeltir.
-        rgba = ImageOps.exif_transpose(source).convert("RGBA")
-
-        # Şeffaf görüntüler için beyaz arka plan oluşturur.
-        clean = Image.new("RGB", rgba.size, "white")
-        clean.paste(rgba, mask=rgba.getchannel("A"))
-
-        # Orijinal görüntüyü değiştirmeden bellekte PNG oluşturur.
-        buffer = BytesIO()
-        clean.save(buffer, format="PNG")
+    clean = prepare_image(path, input_format)
+    buffer = BytesIO()
+    clean.save(buffer, format="PNG")
 
     # Görüntüyü Base64 formatına dönüştürür.
     # Dosya adı, dosya yolu ve orijinal metadata modele gönderilmez.
@@ -140,12 +82,12 @@ def image_payload(path):
 
 # Sadece kendi bilgisayarımızdaki LM Studio sunucusuna bağlanır.
 # Dataset görüntüleri harici bir sunucuya gönderilmez.
-def api(endpoint, payload=None):
+def api(endpoint, payload=None, *, timeout=600):
 
     connection = http.client.HTTPConnection(
         "127.0.0.1",
         1234,
-        timeout=600
+        timeout=timeout
     )
 
     # LM Studio API veri aktarımı için JSON formatını kullanır.
@@ -194,7 +136,7 @@ def api(endpoint, payload=None):
 class LMStudioWriterVerifier:
 
     # Araştırmacının seçtiği modeli ve prompting stratejisini saklar.
-    def __init__(self, model_id, prompt_choice):
+    def __init__(self, model_id, prompt_choice, input_format=ORIGINAL_INPUT):
 
         if model_id not in (
             MODEL_IDS["qwen25"],
@@ -202,18 +144,21 @@ class LMStudioWriterVerifier:
         ):
             raise ValueError("Unsupported LM Studio model")
 
-        if prompt_choice not in PROMPT_OPTIONS:
+        if prompt_choice not in PROMPT_OPTIONS and prompt_choice not in LEGACY_IDS:
             raise ValueError("Unsupported prompt")
 
+        if input_format not in INPUT_FORMATS:
+            raise ValueError("Unsupported input format")
+        self.input_format = input_format
         self.model_id = model_id
-        self.prompt_choice = prompt_choice
+        self.prompt_choice = resolve_prompt_id(prompt_choice)
 
 
     # Seçilen modelin LM Studio API üzerinden
     # erişilebilir olup olmadığını kontrol eder.
     def load_model(self):
 
-        models = api("models").get("data", [])
+        models = api("models", timeout=15).get("data", [])
 
         # Seçilen model mevcut değilse deneyi başlatmaz.
         if not any(
@@ -237,11 +182,12 @@ class LMStudioWriterVerifier:
         # Qwen3.5 thinking modunda cevap vermeden önce token harcayabilir.
         # Yalnızca bu model için geçici olarak daha geniş bir sınır kullan.
         # Qwen2.5 ve MLX modellerinin mevcut sınırları değişmez.
-        if self.model_id == MODEL_IDS["qwen35"]:
+        if self.model_id == MODEL_IDS["qwen35"] and self.prompt_choice not in FAST_PROMPT_IDS:
             max_tokens = max(max_tokens, 4096)
 
         # Modele yalnızca iki görüntü ve seçilen prompt gönderilir.
         # Gerçek yazar kimliği, ground truth veya pair ID gönderilmez.
+        start = time.perf_counter()
         response = api("chat/completions", {
             "model": self.model_id,
             "temperature": 0.0,
@@ -250,15 +196,17 @@ class LMStudioWriterVerifier:
             "messages": [{
                 "role": "user",
                 "content": [
-                    image_payload(image_1_path),
-                    image_payload(image_2_path),
+                    image_payload(image_1_path, self.input_format),
+                    image_payload(image_2_path, self.input_format),
                     {
                         "type": "text",
                         "text": prompt
                     },
                 ],
             }],
-        })
+        }, timeout=120 if self.prompt_choice in FAST_PROMPT_IDS else 600)
+        print(f"[INFERENCE] {self.model_id} {self.prompt_choice}: "
+              f"{time.perf_counter() - start:.2f}s", flush=True)
 
         # Deneyde yanlış modelin kullanılmasını engellemek için
         # sunucunun döndürdüğü model kimliğini kontrol eder.
@@ -315,23 +263,27 @@ class LMStudioWriterVerifier:
         }
 
 
-# Yağmur'un mevcut MLX modeline CoT desteği ekleyen sınıf.
-# Orijinal QwenWriterVerifier sınıfını değiştirmez.
-class MLXCoTVerifier:
+# The existing MLX model can run any registered prompt without reloading.
+# Original QwenWriterVerifier remains unchanged.
+class MLXPromptVerifier:
 
     # Mevcut MLX modelini ve seçilen prompting stratejisini saklar.
     # Böylece aynı model farklı promptlarla kullanılabilir.
     def __init__(
         self,
         base_verifier,
-        prompt_choice="zero_shot_cot"
+        prompt_choice="zero_shot_cot",
+        input_format=ORIGINAL_INPUT
     ):
 
-        if prompt_choice not in PROMPT_OPTIONS:
+        if prompt_choice not in PROMPT_OPTIONS and prompt_choice not in LEGACY_IDS:
             raise ValueError("Unsupported prompting strategy")
 
+        if input_format not in INPUT_FORMATS:
+            raise ValueError("Unsupported input format")
+        self.input_format = input_format
         self.base = base_verifier
-        self.prompt_choice = prompt_choice
+        self.prompt_choice = resolve_prompt_id(prompt_choice)
 
 
     # Yağmur'un mevcut model yükleme fonksiyonunu kullanır.
@@ -368,18 +320,32 @@ class MLXCoTVerifier:
 
         # Model iki görüntüyü ve seçilen promptu kullanarak
         # gerçek tahminini oluşturur.
+        start = time.perf_counter()
         output = generate(
             self.base.model,
             self.base.processor,
             prompt,
             [
-                str(image_1_path),
-                str(image_2_path)
+                prepare_image(image_1_path, self.input_format),
+                prepare_image(image_2_path, self.input_format)
             ],
             max_tokens=max_tokens,
             temperature=0.0,
+            repetition_penalty=1.1,
+            repetition_context_size=128,
             verbose=False,
         )
+
+        # Log inference statistics without changing the prediction format.
+        print("\n=== INFERENCE PERFORMANCE ===")
+        print("Prompt tokens:", getattr(output, "prompt_tokens", "N/A"))
+        print("Generated tokens:", getattr(output, "generation_tokens", "N/A"))
+        print("Prompt tokens/s:", getattr(output, "prompt_tps", "N/A"))
+        print("Generation tokens/s:", getattr(output, "generation_tps", "N/A"))
+        print("Peak memory (GB):", getattr(output, "peak_memory", "N/A"))
+        print("Finish reason:", getattr(output, "finish_reason", "N/A"))
+        print("Elapsed seconds:", round(time.perf_counter() - start, 3))
+        print("============================\n", flush=True)
 
         # Modelin ürettiği orijinal metin cevabını alır.
         raw = (
@@ -390,7 +356,8 @@ class MLXCoTVerifier:
 
         # Seçilen parser ile metin cevabını 1, 0 veya None
         # şeklinde sayısal tahmine dönüştürür.
-        prediction = parser(raw)
+        prediction = (None if getattr(output, "finish_reason", None) in ("length", "max_tokens")
+                      else parser(raw))
 
         # Modelin ham cevabı Excel'deki raw_response alanında,
         # sayısal kararı ise prediction alanında saklanabilir.
@@ -398,3 +365,7 @@ class MLXCoTVerifier:
             "prediction": prediction,
             "raw_response": raw
         }
+
+
+# Compatibility for older imports.
+MLXCoTVerifier = MLXPromptVerifier

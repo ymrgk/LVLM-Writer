@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+
+{% block researcher_navigation %}
+<nav class="researcher-nav" aria-label="Researcher navigation">
+    <h2 class="researcher-nav-title">Researcher Portal</h2>
+    <a href="{{ url_for('dataset_pairs.dataset_page') }}"{% if current_endpoint.startswith('dataset_pairs.') %} aria-current="page"{% endif %}>Manage Dataset</a>
+    <a href="{{ url_for('experiment.experiment_page') }}"{% if current_endpoint.startswith('experiment.') %} aria-current="page"{% endif %}>Configure Experiment</a>
+    <a href="{{ url_for('results.results_page') }}"{% if current_endpoint.startswith('results.') %} aria-current="page"{% endif %}>Open Results &amp; Reports</a>
+</nav>
+{% endblock %}

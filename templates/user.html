@@ -3,27 +3,14 @@
 
 <section class="page-heading">
 
-    <div class="eyebrow">
-        USER PORTAL
-    </div>
-
     <h1>Writer Verification</h1>
 
-    <p class="lead">
-        Compare two handwriting samples to determine
-        whether they belong to the same writer.
-    </p>
+    <p>Choose a model and upload two handwriting images.</p>
 
 </section>
 
 
 <div class="panel upload-panel">
-
-    <h2>Compare Handwriting</h2>
-
-    <p>
-        Choose a model and upload two handwriting images.
-    </p>
 
 
     {% if error %}
@@ -107,7 +94,7 @@
 
         <!-- Researcher Portal ile aynı model listesi kullanılır. -->
         <!-- Model isimleri Python modülünden otomatik olarak alınır. -->
-        <div style="margin-bottom:24px;">
+        <div style="margin-bottom:12px;">
 
             <label for="model">
 
@@ -117,8 +104,7 @@
 
             <select id="model"
                     name="model"
-                    required
-                    style="display:block;width:100%;margin-top:8px;">
+                    required>
 
                 {% for key, label in model_options.items() %}
 
@@ -162,12 +148,6 @@
                             object-fit:contain;
                             margin-top:12px;">
 
-                <span class="input-note">
-
-                    First handwriting sample
-
-                </span>
-
             </div>
 
 
@@ -195,12 +175,6 @@
                             object-fit:contain;
                             margin-top:12px;">
 
-                <span class="input-note">
-
-                    Second handwriting sample
-
-                </span>
-
             </div>
 
         </div>
@@ -219,17 +193,17 @@
 
     <p class="field-help">
 
-        JPG or PNG · Maximum total upload size: 16 MB
+        JPG or PNG. Maximum total upload size: 16 MB.
 
     </p>
 
 
-    <div class="note">
+    <p class="field-help">
 
         Your images are processed locally and are not saved
         after verification.
 
-    </div>
+    </p>
 
 
     <p class="input-note">

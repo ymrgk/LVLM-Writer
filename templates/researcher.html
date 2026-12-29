@@ -3,21 +3,13 @@
 
 <section class="page-heading">
 
-    <div class="eyebrow">RESEARCHER</div>
-
     <h1>Researcher Portal</h1>
-
-    <p class="lead">
-        Prepare your dataset, run experiments, and explore results.
-    </p>
 
 </section>
 
 <div class="card-grid">
 
     <section class="panel">
-
-        <div class="panel-icon">01</div>
 
         <h2>Dataset &amp; Pair Generation</h2>
 
@@ -26,16 +18,14 @@
             verification pairs.
         </p>
 
-        <a class="text-link"
+        <a class="dataset-button"
            href="{{ url_for('dataset_pairs.dataset_page') }}">
-            Manage Dataset →
+            Manage Dataset
         </a>
 
     </section>
 
     <section class="panel">
-
-        <div class="panel-icon">02</div>
 
         <h2>Run Experiment</h2>
 
@@ -44,16 +34,14 @@
             and verification pair set.
         </p>
 
-        <a class="text-link"
+        <a class="primary-button"
            href="{{ url_for('experiment.experiment_page') }}">
-            Configure Experiment →
+            Configure Experiment
         </a>
 
     </section>
 
     <section class="panel">
-
-        <div class="panel-icon">03</div>
 
         <h2>Results &amp; Reports</h2>
 
@@ -62,9 +50,9 @@
             Excel or HTML reports.
         </p>
 
-        <a class="text-link"
+        <a class="user-button"
            href="{{ url_for('results.results_page') }}">
-            Open Results &amp; Reports →
+            Open Results &amp; Reports
         </a>
 
     </section>

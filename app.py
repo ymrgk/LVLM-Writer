@@ -38,8 +38,9 @@ from prompting.zero_shot import get_zero_shot_prompt
 from models.lmstudio import (
     MODEL_OPTIONS,
     model_metadata,
-    LMStudioWriterVerifier
+    LMStudioWriterVerifier, MLXPromptVerifier
 )
+from prompting.cot.fast_evidence import FAST_PROMPT_ID
 
 
 # ana proje klasorunu otomatik bulur
@@ -66,8 +67,8 @@ model_lock = Lock()
 # model dosyalarini sadece bilgisayardan kullaniriz
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
-# User Portal için standart doğrulama stratejisi kullanılır.
-USER_PROMPT = "zero_shot"
+# User Portal uses the compact evidence comparison in one request.
+USER_PROMPT = FAST_PROMPT_ID
 
 # İşletim sistemine göre başlangıçta uygun model seçilir.
 DEFAULT_USER_MODEL = (
@@ -215,6 +216,25 @@ def get_verifier():
     return verifier
 
 
+# Free the cached MLX model when switching to LM Studio.
+# Call only while holding model_lock.
+def release_verifier():
+    global verifier
+    if verifier is None:
+        return
+    verifier = None
+    import gc
+    gc.collect()
+    try:
+        import mlx.core as mx
+        if hasattr(mx, "clear_cache"):
+            mx.clear_cache()
+        elif hasattr(mx, "metal") and hasattr(mx.metal, "clear_cache"):
+            mx.metal.clear_cache()
+    except Exception as error:
+        print("MLX cache cleanup warning:", error, flush=True)
+
+
 # Kullanıcının seçtiği modele uygun doğrulama bileşenini oluşturur.
 # Researcher Portal'daki mevcut model bağlantılarını tekrar kullanır.
 def get_user_verifier(model_choice):
@@ -250,7 +270,9 @@ def get_user_verifier(model_choice):
                 "The Qwen and Zero-shot prompts do not match"
             )
 
-        return get_verifier()
+        return MLXPromptVerifier(get_verifier(), USER_PROMPT)
+
+    release_verifier()
 
     # LM Studio modellerinin gerçek model kimliğini ortak modülden alır.
     metadata = model_metadata(
@@ -579,7 +601,8 @@ from routes.experiment_controls import (
 configure_experiment(
     model_lock,
     processing_lock,
-    get_verifier
+    get_verifier,
+    release_verifier
 )
 
 app.register_blueprint(experiment_blueprint)

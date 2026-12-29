@@ -33,12 +33,18 @@ from experiments.experiment_runner import (
     parse_zero_shot_response,
 )
 
+from prompting.registry import get_prompt, resolve_prompt_id, export_prompt_history, FAST_PROMPT_IDS
+
+from models.image_processing import (
+    ORIGINAL_INPUT, CROPPED_INPUT, INPUT_FORMATS, read_rgb, is_uniform_image,
+)
+
 from models.lmstudio import (
     MODEL_OPTIONS,
     PROMPT_OPTIONS,
     model_metadata,
     LMStudioWriterVerifier,
-    MLXCoTVerifier,
+    MLXPromptVerifier,
 )
 
 # Butun prompting stratejileri icin ek analiz ozellikleri.
@@ -166,9 +172,13 @@ def select_web_pairs(
     pair_set,
     genuine_count,
     impostor_count,
-    seed=RANDOM_SEED
+    seed=RANDOM_SEED,
+    input_format=ORIGINAL_INPUT,
+    exclusions=None,
 ):
 
+    if input_format not in INPUT_FORMATS:
+        raise ValueError("Invalid input format")
     if pair_set not in PAIR_SET_NAMES:
         raise ValueError("Invalid pair set")
 
@@ -223,10 +233,38 @@ def select_web_pairs(
     generator.shuffle(genuine)
     generator.shuffle(impostor)
 
-    selected = (
-        genuine[:genuine_count]
-        + impostor[:impostor_count]
-    )
+    if input_format == CROPPED_INPUT:
+        cache = {}
+
+        def usable(path):
+            if path not in cache:
+                try:
+                    image = read_rgb(get_image_path(project_folder, path))
+                    cache[path] = (
+                        "near-uniform image" if is_uniform_image(image) else ""
+                    )
+                except (OSError, ValueError):
+                    cache[path] = "unreadable image"
+            return cache[path]
+
+        def take_usable(candidates, count):
+            chosen = []
+            for pair in candidates:
+                if len(chosen) == count:
+                    break
+                reason = usable(pair["image_1_path"]) or usable(pair["image_2_path"])
+                if reason:
+                    if exclusions is not None:
+                        exclusions.append((pair["pair_id"], reason))
+                    continue
+                chosen.append(pair)
+            if len(chosen) != count:
+                raise ValueError("Not enough readable, non-uniform image pairs")
+            return chosen
+
+        selected = take_usable(genuine, genuine_count) + take_usable(impostor, impostor_count)
+    else:
+        selected = genuine[:genuine_count] + impostor[:impostor_count]
 
     # Genuine ve impostor pairlerin sirasini karistirir.
     generator.shuffle(selected)
@@ -260,9 +298,19 @@ def create_run(
     prompt_choice="zero_shot",
     *,
     pair_set_id="",
-    seed=RANDOM_SEED
+    seed=RANDOM_SEED,
+    analysis_mode="single",
+    input_format=ORIGINAL_INPUT,
 ):
 
+    if input_format not in INPUT_FORMATS:
+        raise ValueError("Invalid input format")
+    if input_format == CROPPED_INPUT and analysis_mode != "single":
+        raise ValueError("Crop input requires Single pass")
+    if analysis_mode not in ("single", "supplementary"):
+        raise ValueError("Invalid analysis mode")
+
+    prompt_choice = resolve_prompt_id(prompt_choice)
     metadata = model_metadata(
         model_choice,
         prompt_choice
@@ -284,6 +332,12 @@ def create_run(
         exist_ok=False
     )
 
+    # Freeze the exact text that the model will receive in this experiment.
+    # This file is created only for new runs; old runs are not changed.
+    (run_folder / "prompt_used.txt").write_text(
+        get_prompt(prompt_choice)["text"], encoding="utf-8"
+    )
+
     status = {
         "run_id": run_id,
         "state": "queued",
@@ -298,6 +352,8 @@ def create_run(
         "prompt": PROMPT_OPTIONS[prompt_choice],
         "model_choice": model_choice,
         "prompt_choice": prompt_choice,
+        "analysis_mode": analysis_mode,
+        "input_format": input_format,
 
         **metadata,
 
@@ -347,6 +403,7 @@ def save_run_summary(
     state,
     *,
     pair_set_id="",
+    analysis_mode="supplementary",
     **metadata
 ):
 
@@ -383,6 +440,7 @@ def save_run_summary(
             "run_status",
             state
         ])
+        writer.writerow(["analysis_mode", analysis_mode])
 
 
 # Mevcut metrik hesaplama sistemini calistirir.
@@ -402,7 +460,8 @@ def execute_web_run(
     pair_set,
     cancel_event,
     update_callback,
-    verifier_factory=None
+    verifier_factory=None,
+    release_mlx=None
 ):
 
     run_id = run_folder.name
@@ -430,10 +489,12 @@ def execute_web_run(
         "qwen"
     )
 
-    prompt_choice = status.get(
-        "prompt_choice",
-        "zero_shot"
-    )
+    prompt_choice = resolve_prompt_id(status.get(
+        "prompt_choice", "zero_shot"
+    ))
+
+    analysis_mode = status.get("analysis_mode", "supplementary")
+    input_format = status.get("input_format", ORIGINAL_INPUT)
 
     # MLX modelinin tekrar yuklenmesini engeller.
     base_verifier = None
@@ -444,6 +505,18 @@ def execute_web_run(
             model_choice,
             prompt_choice
         )
+        if input_format not in INPUT_FORMATS:
+            raise ValueError("Invalid input format")
+        if input_format == CROPPED_INPUT and analysis_mode != "single":
+            raise ValueError("Crop input requires Single pass")
+        metadata["input_format"] = input_format
+
+        # Verify the prompt has not been edited since the run was created.
+        frozen_file = run_folder / "prompt_used.txt"
+        if frozen_file.is_file() and (
+            frozen_file.read_text(encoding="utf-8") != get_prompt(prompt_choice)["text"]
+        ):
+            raise ValueError("Prompt text changed after this experiment was queued")
 
         # MLX kontrolleri sadece MLX modeli secilirse yapilir.
         if model_choice == "qwen":
@@ -497,20 +570,18 @@ def execute_web_run(
                 # Ek analiz icin orijinal model nesnesi saklanir.
                 base_verifier = verifier
 
-                # CoT stratejileri mevcut MLX modeline baglanir.
-                if prompt_choice != "zero_shot":
-
-                    verifier = MLXCoTVerifier(
-                        verifier,
-                        prompt_choice
-                    )
+                # Every strategy uses the same registered prompt and parser.
+                verifier = MLXPromptVerifier(verifier, prompt_choice, input_format)
 
             else:
 
-                # Qwen2.5 veya Qwen3.5 LM Studio uzerinden calisir.
+                # Release the MLX model before loading an LM Studio model.
+                if release_mlx is not None:
+                    release_mlx()
                 verifier = LMStudioWriterVerifier(
                     metadata["model_id"],
-                    prompt_choice
+                    prompt_choice,
+                    input_format
                 )
 
             verifier.load_model()
@@ -583,19 +654,7 @@ def execute_web_run(
                     # Modelin orijinal cevabi korunur.
                     response = model_result["raw_response"]
 
-                    # Standart MLX parseri aynen kullanilir.
-                    if (
-                        model_choice == "qwen"
-                        and prompt_choice == "zero_shot"
-                    ):
-
-                        prediction = parse_zero_shot_response(
-                            response
-                        )
-
-                    else:
-
-                        prediction = model_result["prediction"]
+                    prediction = model_result["prediction"]
 
                     # Orijinal prediction ile ground truth karsilastirilir.
                     if prediction is None:
@@ -669,13 +728,15 @@ def execute_web_run(
                     # 2. SUPPLEMENTARY CREATIVITY ANALYSIS
                     # =================================================
 
-                    # Ek analiz orijinal prediction tamamlandiktan
-                    # sonra gerceklestirilir.
-                    if cancel_event.is_set():
-
-                        analysis_data["analysis_status"] = (
-                            "skipped"
-                        )
+                    # A complete one-pass response already contains the extra fields.
+                    if prediction not in (0, 1) or cancel_event.is_set():
+                        analysis_data["analysis_status"] = "skipped"
+                    elif prompt_choice == "COT-ZS-002" or prompt_choice in FAST_PROMPT_IDS:
+                        analysis_data["analysis_source"] = "original"
+                        analysis_data["analysis_status"] = "original_response"
+                        analysis_data["analysis_duration_seconds"] = 0.0
+                    elif analysis_mode == "single":
+                        analysis_data["analysis_status"] = "disabled"
 
                     else:
 
@@ -796,6 +857,7 @@ def execute_web_run(
                 "pair_set_id",
                 ""
             ),
+            analysis_mode=analysis_mode,
 
             **metadata
         )
@@ -803,6 +865,13 @@ def execute_web_run(
         # Accuracy, FAR ve FRR orijinal tahminler
         # kullanilarak hesaplanir.
         verify_saved_results(run_folder)
+
+        # Update the prompt/experiment tracking CSV for Excel.
+        try:
+            from excel_reports.excel_manager import export_prompt_history_excel
+            export_prompt_history_excel(project_folder)
+        except (OSError, ValueError) as history_error:
+            print("Prompt history export warning:", history_error)
 
         update_callback(status)
 

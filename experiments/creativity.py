@@ -9,6 +9,7 @@ import re
 import time
 
 from pathlib import Path
+from models.image_processing import prepare_image
 
 from models.lmstudio import (
     PROMPT_OPTIONS,
@@ -360,8 +361,8 @@ def run_mlx_analysis(
     base_verifier.load_model()
 
     images = [
-        str(first_image),
-        str(second_image)
+        prepare_image(first_image),
+        prepare_image(second_image)
     ]
 
     formatted_prompt = apply_chat_template(

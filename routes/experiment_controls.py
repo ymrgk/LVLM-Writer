@@ -7,6 +7,7 @@ Reads only experiment status; original Database images are not exposed.
 
 from pathlib import Path  # proje ve experiment klasorlerini bulmak icin
 from threading import Event, Lock, Thread  # deney calisirken web sayfasini acik tutmak icin
+import csv
 import hmac  # CSRF form tokenini güvenli şekilde karşılaştırmak için
 import re  # kullanicidan gelen run id degerini kontrol etmek icin
 
@@ -23,6 +24,8 @@ PROJECT_FOLDER = Path(__file__).resolve().parent.parent
 
 # Desteklenen modeller ve prompting stratejileri ortak modülden alınır.
 from models.lmstudio import MODEL_OPTIONS, PROMPT_OPTIONS
+from models.image_processing import ORIGINAL_INPUT, CROPPED_INPUT, INPUT_FORMATS
+from prompting.registry import LEGACY_IDS, resolve_prompt_id, get_prompt_groups
 
 # Yeni set oluşturma ve kayıtlı setleri tekrar kullanma işlemleri.
 from experiments.pair_sets import (
@@ -44,6 +47,7 @@ experiment_blueprint = Blueprint("experiment", __name__)
 model_lock = None
 processing_lock = None
 verifier_factory = None
+release_mlx_model = None
 
 # tek bir web deneyi calisirken thread ve iptal bilgilerini tutar
 active_job = None
@@ -51,12 +55,13 @@ job_lock = Lock()
 
 
 # ana Flask uygulamasindaki mevcut kilitleri bu modulle paylasir
-def configure_experiment(model_guard, processing_guard, shared_verifier):
-    global model_lock, processing_lock, verifier_factory
+def configure_experiment(model_guard, processing_guard, shared_verifier, release_mlx=None):
+    global model_lock, processing_lock, verifier_factory, release_mlx_model
 
     model_lock = model_guard
     processing_lock = processing_guard
     verifier_factory = shared_verifier
+    release_mlx_model = release_mlx
 
 
 # Hesap veya şifre gerekmez; form işlemlerinde CSRF kontrolü devam eder.
@@ -99,6 +104,8 @@ def render_experiment(
         page_title="Experiment Configuration and Run",
         model_options=MODEL_OPTIONS,
         prompt_options=PROMPT_OPTIONS,
+        prompt_groups=get_prompt_groups(),
+        input_formats=INPUT_FORMATS,
         pair_sets=PAIR_SET_NAMES,
         run_id=run_id,
         status=status,
@@ -128,6 +135,7 @@ def experiment_worker(app, run_folder, pairs, pair_set, cancel_event):
             cancel_event,
             lambda status: save_progress(run_folder, status),
             verifier_factory=verifier_factory,
+            release_mlx=release_mlx_model,
         )
 
     except Exception:
@@ -177,8 +185,14 @@ def start_experiment():
     # henuz desteklenmeyen model veya prompt seceneklerini reddeder
     model_choice = request.form.get("model", "")
     prompt_choice = request.form.get("prompt", "")
-    input_format = request.form.get("input_format", "")
+    input_format = request.form.get("input_format", ORIGINAL_INPUT)
     pair_set = request.form.get("pair_set", "")
+    analysis_mode = request.form.get("analysis_mode", "single")
+    if analysis_mode not in ("single", "supplementary"):
+        return render_experiment(error="Invalid analysis mode", status_code=400)
+
+    if prompt_choice in LEGACY_IDS:
+        prompt_choice = resolve_prompt_id(prompt_choice)
 
     if model_choice not in MODEL_OPTIONS or prompt_choice not in PROMPT_OPTIONS:
         return render_experiment(
@@ -187,9 +201,15 @@ def start_experiment():
         )
 
     # mevcut qwen modeline iki ayri goruntu gonderiliyor
-    if input_format != "two_images":
+    if input_format not in INPUT_FORMATS:
         return render_experiment(
             error="Selected input format is not available",
+            status_code=400
+        )
+
+    if input_format == CROPPED_INPUT and analysis_mode != "single":
+        return render_experiment(
+            error="Crop white margins requires Single pass",
             status_code=400
         )
 
@@ -259,6 +279,8 @@ def start_experiment():
 
     try:
 
+        # Keep a log of input-quality exclusions for newly sampled cropped sets.
+        exclusions = []
         # daha once hazirlanan csvlerden istenen sayida pair secer
         if selection_mode == "new":
 
@@ -270,7 +292,9 @@ def start_experiment():
                 pair_set,
                 genuine_count,
                 impostor_count,
-                seed=seed
+                seed=seed,
+                input_format=input_format,
+                exclusions=exclusions,
             )
 
             # Model çalışmadan önce tüm çiftleri kayıt altına alır.
@@ -316,7 +340,17 @@ def start_experiment():
             prompt_choice=prompt_choice,
             pair_set_id=metadata["pair_set_id"],
             seed=seed,
+            analysis_mode=analysis_mode,
+            input_format=input_format,
         )
+
+        if input_format == CROPPED_INPUT and selection_mode == "new":
+            with (run_folder / "selection_quality_exclusions.csv").open(
+                "w", encoding="utf-8-sig", newline=""
+            ) as file:
+                writer = csv.writer(file)
+                writer.writerow(["pair_id", "reason"])
+                writer.writerows(exclusions)
 
         cancel_event = Event()
         app = current_app._get_current_object()

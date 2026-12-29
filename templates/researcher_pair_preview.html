@@ -1,27 +1,20 @@
-{% extends "base.html" %}
+{% extends "researcher_base.html" %}
 {% block content %}
 
 <section class="page-heading">
-
-    <div class="eyebrow">
-
-        RESEARCH AREA · PAIR PREVIEW
-
-    </div>
 
     <h1>Handwriting Pair Preview</h1>
 
     <p class="lead">
 
-        Select a recorded pair to inspect its
-        original handwriting samples locally.
+        Select a pair to view its handwriting images.
 
     </p>
 
     <a class="text-link"
        href="{{ url_for('results.results_page', first=run_id) }}">
 
-        ← Back to Results &amp; Reports
+        Back to Results &amp; Reports
 
     </a>
 
@@ -70,7 +63,7 @@
 
         </select>
 
-        <button class="primary-button"
+        <button class="preview-button"
                 type="submit">
 
             View Pair

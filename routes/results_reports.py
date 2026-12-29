@@ -245,9 +245,9 @@ def get_run_info(run_folder):
         ),
 
         "prompt": (
-            summary.get("prompt_name")
-            or status.get("prompt_name")
-            or "Not recorded"
+            (summary.get("prompt_id") or status.get("prompt_id") or "")
+            + (" - " if (summary.get("prompt_id") or status.get("prompt_id")) else "")
+            + (summary.get("prompt_name") or status.get("prompt_name") or "Not recorded")
         ),
 
         "pair_set": {

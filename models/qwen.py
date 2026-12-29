@@ -210,7 +210,11 @@ class QwenWriterVerifier:
 
         # gerekirse modeli yükler ve görüntü yollarını liste hâline getirir
         self.load_model()
-        images = [str(image_1_path), str(image_2_path)]  # karsilastirilacak iki goruntu
+        if __package__:
+            from .image_processing import prepare_image
+        else:
+            from image_processing import prepare_image
+        images = [prepare_image(image_1_path), prepare_image(image_2_path)]
 
         # iki goruntu icin uygun qwen prompt formatini olusturur
         formatted_prompt = apply_chat_template(
@@ -226,8 +230,20 @@ class QwenWriterVerifier:
             images,
             max_tokens=MAX_TOKENS,
             temperature=0.0,
-            verbose=False,
+            repetition_penalty=1.1,
+            repetition_context_size=128,
+            verbose=True,
         )
+
+        # Log inference statistics without changing the prediction format.
+        print("\n=== INFERENCE PERFORMANCE ===")
+        print("Prompt tokens:", output.prompt_tokens)
+        print("Generated tokens:", output.generation_tokens)
+        print("Prompt tokens/s:", output.prompt_tps)
+        print("Generation tokens/s:", output.generation_tps)
+        print("Peak memory (GB):", output.peak_memory)
+        print("Finish reason:", output.finish_reason)
+        print("============================\n", flush=True)
 
         # modelin ürettiği metni alır
         response = output.text if hasattr(output, "text") else str(output)

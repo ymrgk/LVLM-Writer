@@ -1,15 +1,9 @@
-{% extends "base.html" %}
+{% extends "researcher_base.html" %}
 {% block content %}
 
 <section class="page-heading">
 
-    <div class="eyebrow">RESEARCHER</div>
-
     <h1>Dataset &amp; Pair Generation</h1>
-
-    <p class="lead">
-        Manage handwriting samples and prepare verification pairs.
-    </p>
 
 </section>
 
@@ -41,8 +35,6 @@
 
     <section class="panel">
 
-        <div class="panel-icon">01</div>
-
         <h2>Dataset Processing</h2>
 
         <p>
@@ -58,7 +50,7 @@
                    name="csrf_token"
                    value="{{ csrf_token() }}">
 
-            <button class="primary-button"
+            <button class="dataset-button"
                     type="submit">
 
                 Process Dataset
@@ -75,8 +67,6 @@
 
 
     <section class="panel">
-
-        <div class="panel-icon">02</div>
 
         <h2>Generate Verification Pairs</h2>
 
@@ -137,49 +127,14 @@
 
     {% if overview %}
 
-        <div class="stat-grid">
-
-            <div class="stat-card">
-
-                <span>Documented writers</span>
-
-                <strong>
-                    {{ overview.get('documented_writers', '—') }}
-                </strong>
-
-            </div>
-
-            <div class="stat-card">
-
-                <span>Writer folders</span>
-
-                <strong>
-                    {{ overview.get('writer_folders_found', '—') }}
-                </strong>
-
-            </div>
-
-            <div class="stat-card">
-
-                <span>Included writers</span>
-
-                <strong>
-                    {{ overview.get('writers_included', '—') }}
-                </strong>
-
-            </div>
-
-            <div class="stat-card">
-
-                <span>Handwriting images</span>
-
-                <strong>
-                    {{ overview.get('handwriting_images_classified', '—') }}
-                </strong>
-
-            </div>
-
-        </div>
+        <table class="research-table summary-table">
+            <tbody>
+                <tr><th scope="row">Documented writers</th><td>{{ overview.get('documented_writers', '—') }}</td></tr>
+                <tr><th scope="row">Writer folders</th><td>{{ overview.get('writer_folders_found', '—') }}</td></tr>
+                <tr><th scope="row">Included writers</th><td>{{ overview.get('writers_included', '—') }}</td></tr>
+                <tr><th scope="row">Handwriting images</th><td>{{ overview.get('handwriting_images_classified', '—') }}</td></tr>
+            </tbody>
+        </table>
 
 
         <p class="field-help">
@@ -325,7 +280,7 @@
 
             </select>
 
-            <button class="ui-secondary-button"
+            <button class="preview-button"
                     type="submit">
 
                 View
@@ -339,33 +294,13 @@
 
     {% if pairs and pairs.complete %}
 
-        <div class="stat-grid three-stats">
-
-            <div class="stat-card">
-
-                <span>Total pairs</span>
-
-                <strong>{{ pairs.total }}</strong>
-
-            </div>
-
-            <div class="stat-card">
-
-                <span>Genuine</span>
-
-                <strong>{{ pairs.genuine }}</strong>
-
-            </div>
-
-            <div class="stat-card">
-
-                <span>Impostor</span>
-
-                <strong>{{ pairs.impostor }}</strong>
-
-            </div>
-
-        </div>
+        <table class="research-table summary-table">
+            <tbody>
+                <tr><th scope="row">Total pairs</th><td>{{ pairs.total }}</td></tr>
+                <tr><th scope="row">Same Writer Pairs</th><td>{{ pairs.genuine }}</td></tr>
+                <tr><th scope="row">Different Writer Pairs</th><td>{{ pairs.impostor }}</td></tr>
+            </tbody>
+        </table>
 
 
         <div class="table-scroll">
@@ -398,7 +333,15 @@
                         <td>{{ row.writer_2_id }}</td>
                         <td>HW{{ row.hw_1 }}</td>
                         <td>HW{{ row.hw_2 }}</td>
-                        <td>{{ row.label }}</td>
+                        <td>
+                            {% if row.label|string|trim|lower == 'genuine' %}
+                                Same Writer
+                            {% elif row.label|string|trim|lower == 'impostor' %}
+                                Different Writer
+                            {% else %}
+                                {{ row.label }}
+                            {% endif %}
+                        </td>
 
                     </tr>
 

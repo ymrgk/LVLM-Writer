@@ -142,6 +142,9 @@ def generate_report(run_folder):
     model_id = escape(summary.get("model_id", "Unknown"))
     prompt_name = escape(summary.get("prompt_name", "Unknown"))
     prompt_version = escape(summary.get("prompt_version", "Unknown"))
+    prompt_id = escape(summary.get("prompt_id", "Not recorded (legacy run)"))
+    prompt_technique = escape(summary.get("prompt_technique", ""))
+    input_format = escape(summary.get("input_format", "Not recorded (legacy run)"))
 
     # hesaplanan oranlarin yuzde olarak gorunmesini saglar
     accuracy = format_percentage(metrics["accuracy"])
@@ -202,6 +205,9 @@ def generate_report(run_folder):
       <tr><th>Model</th><td>{model_id}</td></tr>
       <tr><th>Prompt</th><td>{prompt_name}</td></tr>
       <tr><th>Prompt Version</th><td>{prompt_version}</td></tr>
+      <tr><th>Prompt ID</th><td>{prompt_id}</td></tr>
+      <tr><th>Prompt Technique</th><td>{prompt_technique}</td></tr>
+      <tr><th>Input Format</th><td>{input_format}</td></tr>
     </table>
   </section>
   <section class="panel">

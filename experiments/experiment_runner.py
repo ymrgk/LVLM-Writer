@@ -35,6 +35,7 @@ from prompting.zero_shot import (
     PROMPT_NAME, PROMPT_VERSION, get_zero_shot_prompt,
     parse_zero_shot_response,
 )
+from prompting.registry import prompt_metadata, get_prompt
 
 
 # her calistirmada ayni pairleri secebilmek icin sabit seed kullaniyoruz
@@ -52,6 +53,7 @@ COMMON_COLUMNS = {
 # result: correct, incorrect, unparsed veya error
 PREDICTION_COLUMNS = [
     "run_id", "pair_id", "pair_type", "model_id", "prompt_name", "prompt_version",
+    "prompt_id", "prompt_technique", "prompt_label", "prompt_sha256", "input_format",
     "writer_1_id", "writer_2_id", "sample_1_id", "sample_2_id",
     "image_1_path", "image_2_path", "ground_truth", "prediction",
     "raw_response", "result", "duration_seconds", "error",
@@ -165,7 +167,12 @@ def make_prediction_row(
     *,
     model_id=MODEL_ID,
     prompt_name=PROMPT_NAME,
-    prompt_version=PROMPT_VERSION
+    prompt_version=PROMPT_VERSION,
+    prompt_id="DIR-ZS-001",
+    prompt_technique="Direct Zero-shot",
+    prompt_label="Standard Zero-shot",
+    prompt_sha256="",
+    input_format="two_images",
 ):
     return {
         "run_id": run_id,
@@ -174,6 +181,11 @@ def make_prediction_row(
         "model_id": model_id,
         "prompt_name": prompt_name,
         "prompt_version": prompt_version,
+        "prompt_id": prompt_id,
+        "prompt_technique": prompt_technique,
+        "prompt_label": prompt_label,
+        "prompt_sha256": prompt_sha256,
+        "input_format": input_format,
         "writer_1_id": pair["writer_1_id"],
         "writer_2_id": pair["writer_2_id"],
         "sample_1_id": pair["sample_1_id"],
@@ -201,7 +213,12 @@ def write_summary(
     *,
     model_id=MODEL_ID,
     prompt_name=PROMPT_NAME,
-    prompt_version=PROMPT_VERSION
+    prompt_version=PROMPT_VERSION,
+    prompt_id="DIR-ZS-001",
+    prompt_technique="Direct Zero-shot",
+    prompt_label="Standard Zero-shot",
+    prompt_sha256="",
+    input_format="two_images",
 ):
     correct = sum(row["result"] == "correct" for row in rows)
     incorrect = sum(row["result"] == "incorrect" for row in rows)
@@ -217,6 +234,11 @@ def write_summary(
         ("model_id", model_id),
         ("prompt_name", prompt_name),
         ("prompt_version", prompt_version),
+        ("prompt_id", prompt_id),
+        ("prompt_technique", prompt_technique),
+        ("prompt_label", prompt_label),
+        ("prompt_sha256", prompt_sha256),
+        ("input_format", input_format),
         ("random_seed", seed),
         ("selected_pairs", selected_count),
         ("completed_pairs", len(rows)),
@@ -278,6 +300,10 @@ def run_experiment(project_folder, genuine_count, impostor_count, seed, dry_run=
     run_id = datetime.now().strftime("zero_shot_%Y%m%d_%H%M%S_%f")
     run_folder = output_folder / "experiments" / run_id
     run_folder.mkdir(parents=True, exist_ok=False)
+    prompt_info = prompt_metadata("DIR-ZS-001")
+    (run_folder / "prompt_used.txt").write_text(
+        get_prompt("DIR-ZS-001")["text"], encoding="utf-8"
+    )
     predictions_file = run_folder / "predictions.csv"
     results = []  # deney boyunca olusturulan tahmin satirlari
 
@@ -316,6 +342,7 @@ def run_experiment(project_folder, genuine_count, impostor_count, seed, dry_run=
                     response=response,
                     result=result,
                     duration=duration,
+                    **prompt_info,
                 )
 
             except Exception as error:
@@ -328,6 +355,7 @@ def run_experiment(project_folder, genuine_count, impostor_count, seed, dry_run=
                     result="error",
                     duration=duration,
                     error=f"{type(error).__name__}: {error}",
+                    **prompt_info,
                 )
 
             results.append(row)
@@ -343,7 +371,8 @@ def run_experiment(project_folder, genuine_count, impostor_count, seed, dry_run=
         run_id,
         results,
         len(selected_pairs),
-        seed
+        seed,
+        **prompt_info,
     )
 
     print("\nZERO-SHOT EXPERIMENT COMPLETED")

@@ -1,15 +1,9 @@
-{% extends "base.html" %}
+{% extends "researcher_base.html" %}
 {% block content %}
 
 <section class="page-heading">
 
-    <div class="eyebrow">RESEARCHER</div>
-
     <h1>Results &amp; Reports</h1>
-
-    <p class="lead">
-        Review experiments, compare performance, and export reports.
-    </p>
 
 </section>
 
@@ -38,7 +32,7 @@
     <a class="text-link"
        href="{{ url_for('experiment.experiment_page') }}">
 
-        Run Experiment →
+        Run Experiment
 
     </a>
 
@@ -55,13 +49,9 @@
 
             <h2>Experiment History</h2>
 
-            <p>
-                Browse your previous experiment runs.
-            </p>
-
         </div>
 
-        <a class="ui-secondary-button results-link"
+        <a class="primary-button results-link"
            href="{{ url_for('experiment.experiment_page') }}">
 
             New Experiment
@@ -175,10 +165,6 @@
 
     <h2>Compare Experiments</h2>
 
-    <p>
-        Select two experiments to compare their performance.
-    </p>
-
 
     {% if completed_runs %}
 
@@ -248,7 +234,7 @@
 
 
         <button type="submit"
-                class="primary-button">
+                class="compare-button">
 
             Compare Results
 
@@ -377,12 +363,6 @@
 
     <h2>Generate &amp; Download Reports</h2>
 
-    <p>
-
-        Export your experiment results as Excel or HTML reports.
-
-    </p>
-
     <!-- Detaylı analizlerin yalnızca indirilen raporlarda
          bulunduğunu açıklar. -->
     <p class="field-help">
@@ -441,7 +421,7 @@
                                        value="{{ csrf_token() }}">
 
                                 <button type="submit"
-                                        class="ui-secondary-button">
+                                        class="report-button">
 
                                     Generate Reports
 
@@ -456,7 +436,7 @@
 
                             {% if run.has_excel %}
 
-                                <a class="text-link"
+                                <a class="excel-button"
                                    href="{{ url_for('results.download_report', run_id=run.run_id, report_type='excel') }}">
 
                                     Download Excel
@@ -480,7 +460,7 @@
 
                             {% if run.has_html %}
 
-                                <a class="text-link"
+                                <a class="html-button"
                                    href="{{ url_for('results.download_report', run_id=run.run_id, report_type='html') }}">
 
                                     Download HTML
@@ -504,7 +484,7 @@
                              açılıp pair seçildiğinde yüklenir. -->
                         <td>
 
-                            <a class="text-link"
+                            <a class="preview-button"
                                href="{{ url_for('results.pair_preview', run_id=run.run_id) }}">
 
                                 Preview Pairs
